@@ -287,13 +287,19 @@ export const useSettingsStore = create<SettingsState>()(
     }),
     {
       name: "velora_store_settings_v1",
-      version: 4,
+      version: 5,
       migrate: (persistedState) => {
         const persisted = persistedState as Partial<SettingsState> | undefined;
         const persistedSettings = persisted?.settings;
         const ecotrack = {
           ...DEFAULT_STORE_SETTINGS.ecotrack,
           ...persistedSettings?.ecotrack,
+          token: "",
+        };
+        const nordEtOuest = {
+          ...DEFAULT_STORE_SETTINGS.nordEtOuest,
+          ...persistedSettings?.nordEtOuest,
+          token: "",
         };
         if (ecotrack.baseUrl === "https://api.ecotrack.dz/api/v1") {
           ecotrack.baseUrl = "";
@@ -304,11 +310,20 @@ export const useSettingsStore = create<SettingsState>()(
             ...DEFAULT_STORE_SETTINGS,
             ...persistedSettings,
             ecotrack,
+            nordEtOuest,
             pixels: persistedSettings?.pixels ?? DEFAULT_STORE_SETTINGS.pixels,
             storefront: mergeStorefrontConfiguration(persistedSettings?.storefront),
           },
         } as SettingsState;
       },
+      partialize: (state) => ({
+        ...state,
+        settings: {
+          ...state.settings,
+          ecotrack: { ...state.settings.ecotrack, token: "" },
+          nordEtOuest: { ...state.settings.nordEtOuest, token: "" },
+        },
+      }),
       merge: (persistedState, currentState) => {
         const persisted = persistedState as Partial<SettingsState> | undefined;
         return {
@@ -317,6 +332,16 @@ export const useSettingsStore = create<SettingsState>()(
           settings: {
             ...DEFAULT_STORE_SETTINGS,
             ...persisted?.settings,
+            ecotrack: {
+              ...DEFAULT_STORE_SETTINGS.ecotrack,
+              ...persisted?.settings?.ecotrack,
+              token: "",
+            },
+            nordEtOuest: {
+              ...DEFAULT_STORE_SETTINGS.nordEtOuest,
+              ...persisted?.settings?.nordEtOuest,
+              token: "",
+            },
             storefront: mergeStorefrontConfiguration(persisted?.settings?.storefront),
             pixels: persisted?.settings?.pixels ?? DEFAULT_STORE_SETTINGS.pixels,
           },

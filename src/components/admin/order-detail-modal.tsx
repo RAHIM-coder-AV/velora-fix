@@ -11,11 +11,9 @@ import {
   CheckCircle2,
   Truck,
   Copy,
-  SendHorizonal,
   Pencil,
   Ban,
   Globe,
-  ShieldAlert,
   MessageSquare,
   Check,
   Save,
@@ -31,7 +29,6 @@ import { ALGERIA_WILAYAS } from "@/lib/algeria-data";
 import { calculateOrderTotals, canEditOrder } from "@/lib/orders/order-editing";
 import { TrafficSourceBadge } from "@/components/admin/traffic-source-badge";
 import { getOrderTrafficSource } from "@/components/admin/admin-orders-table";
-import { DispatchErrorModal } from "@/components/admin/dispatch-error-modal";
 
 interface OrderDetailModalProps {
   order: Order | null;
@@ -118,9 +115,6 @@ export function OrderDetailModal({
   onOrderSaved,
 }: OrderDetailModalProps) {
   const { locale } = useLocale();
-  const ecotrack = useSettingsStore((s) => s.settings.ecotrack);
-  const nordEtOuest = useSettingsStore((s) => s.settings.nordEtOuest);
-  const updateOrderDelivery = useCatalogStore((s) => s.updateOrderDelivery);
   const updateOrder = useCatalogStore((s) => s.updateOrder);
   const products = useCatalogStore((s) => s.products);
   const getShippingFee = useSettingsStore((s) => s.getShippingFee);
@@ -155,125 +149,17 @@ export function OrderDetailModal({
     );
   }
 
-  const [dispatching, setDispatching] = useState<"ecotrack" | "nord_ouest" | null>(null);
   const [editing, setEditing] = useState(false);
   const [savingEdit, setSavingEdit] = useState(false);
   const [editError, setEditError] = useState("");
   const [editedOrder, setEditedOrder] = useState<Order | null>(null);
-  const [errorModal, setErrorModal] = useState<{ isOpen: boolean; message?: string; details?: string } | null>(null);
   const editFormRef = useRef<HTMLElement>(null);
-  const [dispatchResult, setDispatchResult] = useState<{
-    company: string;
-    trackingCode: string;
-  } | null>(null);
 
   useEffect(() => {
     if (editing) {
       editFormRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
     }
   }, [editing]);
-
-  async function handleDispatch(company: "ecotrack" | "nord_ouest") {
-    if (!order) return;
-
-    const cfg = company === "ecotrack" ? ecotrack : nordEtOuest;
-    const companyLabel = company === "ecotrack" ? "EcoTrack" : "Nord Et Ouest";
-
-    if (!cfg?.enabled || !cfg.token) {
-      setErrorModal({
-        isOpen: true,
-        message: locale === "ar" ? "حدث خطأ أثناء الإرسال" : "Une erreur est survenue lors de l'envoi.",
-        details:
-          locale === "ar"
-            ? `يرجى ضبط وتفعيل ربط ${companyLabel} في الإعدادات أولاً.`
-            : `Configurez et activez ${companyLabel} dans les paramètres d'abord.`,
-      });
-      return;
-    }
-
-    setDispatching(company);
-    try {
-      const res = await fetch("/api/delivery/dispatch", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          company,
-          token: cfg.token,
-          baseUrl: cfg.baseUrl,
-          orders: [
-            {
-              id: order.id,
-              reference: order.reference,
-              customerName: order.customerName,
-              phone: order.phone,
-              phone2: order.phone2 || "",
-              wilaya: order.wilaya,
-              commune: order.commune,
-              address: order.address,
-              total: order.total,
-              shipping: order.shipping,
-              isStopdesk: order.isStopdesk || false,
-              notes: order.notes || "",
-              items: order.items.map((i) => ({
-                name: i.name,
-                quantity: i.quantity,
-                unitPrice: i.unitPrice,
-              })),
-            },
-          ],
-        }),
-      });
-
-      const data = await res.json();
-      const result = data.results?.[0];
-
-      if (res.ok && result?.success && typeof result.trackingCode === "string") {
-        const tracking = result.trackingCode;
-        setDispatchResult({
-          company: companyLabel,
-          trackingCode: tracking,
-        });
-        try {
-          await updateOrderDelivery(order.id, {
-            deliveryCompany: company,
-            trackingCode: tracking,
-            status: "shipped",
-            labelUrl: result.labelUrl,
-          });
-          onStatusChange("shipped");
-          toast(
-            locale === "ar"
-              ? `تم إنشاء الشحنة لدى ${companyLabel}. كود التتبع: ${tracking}`
-              : `Expédiée via ${companyLabel}. Suivi : ${tracking}`
-          );
-        } catch {
-          toast(locale === "ar"
-            ? `أُنشئت الشحنة (${tracking}) لكن تعذر حفظ بياناتها في قاعدة البيانات. لا تعاود الرفع كي لا تتكرر.`
-            : `Expédiée (${tracking}), mais la sauvegarde a échoué. Ne relancez pas l'envoi.`);
-        }
-      } else {
-        const errorMsg =
-          result?.error ||
-          data.error ||
-          (locale === "ar"
-            ? "تعذر إتمام الإرسال لدى شركة التوصيل."
-            : "Échec de l'envoi.");
-        setErrorModal({
-          isOpen: true,
-          message: locale === "ar" ? "حدث خطأ أثناء الإرسال" : "Une erreur est survenue lors de l'envoi.",
-          details: errorMsg,
-        });
-      }
-    } catch {
-      setErrorModal({
-        isOpen: true,
-        message: locale === "ar" ? "حدث خطأ أثناء الإرسال" : "Une erreur est survenue lors de l'envoi.",
-        details: locale === "ar" ? `فشل الاتصال بخادم ${companyLabel}` : `Erreur de connexion avec ${companyLabel}`,
-      });
-    } finally {
-      setDispatching(null);
-    }
-  }
 
   if (!isOpen || !order) return null;
 
@@ -448,7 +334,7 @@ export function OrderDetailModal({
         {/* Body */}
         <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-3 sm:space-y-5 sm:p-6">
           {/* Dispatch Banner: already dispatched */}
-          {alreadyDispatched && !dispatchResult && (
+          {alreadyDispatched && (
             <div className="flex items-center gap-3 rounded-xl border border-indigo-200 bg-indigo-50 p-3.5 dark:border-indigo-800 dark:bg-indigo-950/30">
               <CheckCircle2 size={18} className="flex-shrink-0 text-indigo-600" />
               <div className="flex-1 min-w-0">
@@ -478,105 +364,16 @@ export function OrderDetailModal({
             </div>
           )}
 
-          {/* Dispatch Result Banner */}
-          {dispatchResult && (
-            <div className="flex items-center gap-3 rounded-xl border border-emerald-200 bg-emerald-50 p-3.5 dark:border-emerald-800 dark:bg-emerald-950/30">
-              <CheckCircle2 size={18} className="flex-shrink-0 text-emerald-600" />
-              <div className="flex-1 min-w-0">
-                <p className="text-xs font-bold text-emerald-800 dark:text-emerald-300">
-                  {locale === "ar"
-                    ? `تم إنشاء الشحنة لدى ${dispatchResult.company}.`
-                    : `Expédiée via ${dispatchResult.company}.`}
-                </p>
-                <p className="mt-0.5 text-[11px] text-emerald-700 dark:text-emerald-400">
-                  {locale === "ar" ? "كود التتبع: " : "Code suivi: "}
-                  <span className="font-mono font-bold">{dispatchResult.trackingCode}</span>
-                </p>
-              </div>
-              <button
-                onClick={() => {
-                  navigator.clipboard.writeText(dispatchResult.trackingCode);
-                  toast(locale === "ar" ? "تم نسخ كود التتبع!" : "Code copié !");
-                }}
-                className="rounded p-1 text-emerald-600 hover:bg-emerald-100"
-                title={locale === "ar" ? "نسخ" : "Copier"}
-              >
-                <Copy size={14} />
-              </button>
-            </div>
-          )}
-
           {/* Dispatch Section */}
           <div className="rounded-xl border border-zinc-200 bg-zinc-50 p-4 dark:border-zinc-700 dark:bg-zinc-800/50">
             <h3 className="mb-3 flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-zinc-600 dark:text-zinc-400">
               <Truck size={14} />
               {locale === "ar" ? "رفع الطلب إلى شركة التوصيل" : "Expédier vers une société de livraison"}
             </h3>
-            <div className="flex flex-wrap gap-2">
-              {/* EcoTrack */}
-              <button
-                type="button"
-                disabled={dispatching !== null}
-                onClick={() => handleDispatch("ecotrack")}
-                className={cn(
-                  "flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs font-bold transition",
-                  ecotrack?.enabled
-                    ? "bg-emerald-600 text-white hover:bg-emerald-700 disabled:opacity-60 active:scale-95"
-                    : "cursor-not-allowed bg-zinc-200 text-zinc-400 dark:bg-zinc-700 dark:text-zinc-500"
-                )}
-                title={!ecotrack?.enabled ? (locale === "ar" ? "EcoTrack غير مفعل" : "EcoTrack désactivé") : undefined}
-              >
-                {dispatching === "ecotrack" ? (
-                  <span className="animate-spin">⏳</span>
-                ) : (
-                  <SendHorizonal size={14} />
-                )}
-                <span>
-                  {dispatching === "ecotrack"
-                    ? (locale === "ar" ? "جاري الرفع..." : "Envoi...")
-                    : (locale === "ar" ? "رفع إلى EcoTrack" : "Envoyer à EcoTrack")}
-                </span>
-                {!ecotrack?.enabled && (
-                  <span className="rounded bg-zinc-300 px-1 py-0.5 text-[9px] dark:bg-zinc-600">
-                    {locale === "ar" ? "معطل" : "Désactivé"}
-                  </span>
-                )}
-              </button>
-
-              {/* Nord Et Ouest */}
-              <button
-                type="button"
-                disabled={dispatching !== null}
-                onClick={() => handleDispatch("nord_ouest")}
-                className={cn(
-                  "flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs font-bold transition",
-                  nordEtOuest?.enabled
-                    ? "bg-blue-600 text-white hover:bg-blue-700 disabled:opacity-60 active:scale-95"
-                    : "cursor-not-allowed bg-zinc-200 text-zinc-400 dark:bg-zinc-700 dark:text-zinc-500"
-                )}
-                title={!nordEtOuest?.enabled ? (locale === "ar" ? "Nord Et Ouest غير مفعل" : "Nord Et Ouest désactivé") : undefined}
-              >
-                {dispatching === "nord_ouest" ? (
-                  <span className="animate-spin">⏳</span>
-                ) : (
-                  <SendHorizonal size={14} />
-                )}
-                <span>
-                  {dispatching === "nord_ouest"
-                    ? (locale === "ar" ? "جاري الرفع..." : "Envoi...")
-                    : (locale === "ar" ? "رفع إلى Nord Et Ouest" : "Envoyer à Nord Et Ouest")}
-                </span>
-                {!nordEtOuest?.enabled && (
-                  <span className="rounded bg-zinc-300 px-1 py-0.5 text-[9px] dark:bg-zinc-600">
-                    {locale === "ar" ? "معطل" : "Désactivé"}
-                  </span>
-                )}
-              </button>
-            </div>
-            <p className="mt-2 text-[10px] text-zinc-400">
+            <p className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-200">
               {locale === "ar"
-                ? "سيتم تغيير حالة الطلب تلقائياً إلى 'في التوصيل' ويُحفظ كود التتبع."
-                : "Le statut passera automatiquement à 'Expédiée' et le code de suivi sera enregistré."}
+                ? "إرسال الشحنات متوقف حتى التحقق من وثائق API الرسمية لشركة التوصيل."
+                : "L'envoi des colis est suspendu jusqu'à vérification de la documentation API officielle du transporteur."}
             </p>
           </div>
 
@@ -891,13 +688,6 @@ export function OrderDetailModal({
         </div>
       </div>
 
-      {/* Dispatch Error Modal */}
-      <DispatchErrorModal
-        isOpen={Boolean(errorModal?.isOpen)}
-        onClose={() => setErrorModal(null)}
-        message={errorModal?.message}
-        details={errorModal?.details}
-      />
     </div>
   );
 }

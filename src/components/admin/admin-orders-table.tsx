@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, Fragment } from "react";
+import { useEffect, useMemo, useState, Fragment } from "react";
 import Image from "next/image";
 import {
   Phone,
@@ -25,10 +25,7 @@ import {
   ChevronUp,
   Printer,
   Download,
-  FileText,
   MessageSquare,
-  Sparkles,
-  ExternalLink,
   Save,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
@@ -37,10 +34,8 @@ import { useLocale } from "@/providers/locale-provider";
 import { formatPrice, timeAgo } from "@/lib/utils";
 import { OrderDetailModal } from "@/components/admin/order-detail-modal";
 import { TrafficSourceBadge } from "@/components/admin/traffic-source-badge";
-import { DispatchErrorModal } from "@/components/admin/dispatch-error-modal";
 import { openCustomerWhatsApp } from "@/lib/notifications/order-notifier";
 import { cn } from "@/lib/utils";
-import { useSettingsStore } from "@/stores/settings-store";
 import { useCatalogStore } from "@/stores/catalog-store";
 import { toast } from "@/components/ui/toast";
 
@@ -141,19 +136,12 @@ export function AdminOrdersTable({
   onDeleteOrder,
 }: AdminOrdersTableProps) {
   const { locale } = useLocale();
-  const ecotrack = useSettingsStore((s) => s.settings.ecotrack);
-  const nordEtOuest = useSettingsStore((s) => s.settings.nordEtOuest);
-  const updateOrderDelivery = useCatalogStore((s) => s.updateOrderDelivery);
 
   const [selectedOrder, setSelectedOrder] = useState<Order | null>(null);
   const [statusFilter, setStatusFilter] = useState<string>("all");
   const [sourceFilter, setSourceFilter] = useState<string>("all");
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedOrderIds, setSelectedOrderIds] = useState<string[]>([]);
-  const [bulkDispatching, setBulkDispatching] = useState<"ecotrack" | "nord_ouest" | null>(null);
-  const [singleDispatching, setSingleDispatching] = useState<string | null>(null);
-  const [errorModal, setErrorModal] = useState<{ isOpen: boolean; message?: string; details?: string } | null>(null);
-  const dispatchingOrderIds = useRef(new Set<string>());
   
   // Floating dropdown state (fixed position attached to viewport to avoid table overflow clipping)
   const [floatingDropdown, setFloatingDropdown] = useState<FloatingDropdownState | null>(null);
@@ -397,216 +385,6 @@ export function AdminOrdersTable({
     );
   }
 
-  // Single Order Dispatch
-  async function handleSingleDispatch(order: Order, company: "ecotrack" | "nord_ouest") {
-    const cfg = company === "ecotrack" ? ecotrack : nordEtOuest;
-    const label = company === "ecotrack" ? "EcoTrack" : "Nord Et Ouest";
-
-    if (!cfg?.enabled || !cfg.token) {
-      setErrorModal({
-        isOpen: true,
-        message: locale === "ar" ? "حدث خطأ أثناء الإرسال" : "Une erreur est survenue lors de l'envoi.",
-        details:
-          locale === "ar"
-            ? `يرجى ضبط وتفعيل ربط ${label} في الإعدادات أولاً.`
-            : `Configurez et activez ${label} dans les paramètres d'abord.`,
-      });
-      return;
-    }
-
-    setSingleDispatching(order.id);
-    try {
-      const res = await fetch("/api/delivery/dispatch", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          company,
-          token: cfg.token,
-          baseUrl: cfg.baseUrl,
-          orders: [
-            {
-              id: order.id,
-              reference: order.reference,
-              customerName: order.customerName,
-              phone: order.phone,
-              phone2: order.phone2 || "",
-              wilaya: order.wilaya,
-              commune: order.commune,
-              address: order.address,
-              total: order.total,
-              shipping: order.shipping,
-              isStopdesk: order.isStopdesk || false,
-              notes: order.notes || "",
-              items: order.items.map((i) => ({
-                name: i.name,
-                quantity: i.quantity,
-                unitPrice: i.unitPrice,
-              })),
-            },
-          ],
-        }),
-      });
-
-      const data = await res.json();
-      const result = data.results?.[0];
-
-      if (res.ok && result?.success && typeof result.trackingCode === "string") {
-        const tracking = result.trackingCode;
-        try {
-          await updateOrderDelivery(order.id, {
-            deliveryCompany: company,
-            trackingCode: tracking,
-            status: "shipped",
-            labelUrl: result.labelUrl,
-          });
-          onStatusChange(order.id, "shipped");
-          toast(
-            locale === "ar"
-              ? `تم رفع الطلب بنجاح إلى ${label}! كود التتبع: ${tracking}`
-              : `Commande expédiée via ${label} ! Suivi : ${tracking}`
-          );
-        } catch {
-          toast(
-            locale === "ar"
-              ? `أُنشئت الشحنة (${tracking}) لكن تعذر حفظها محلياً. لا تعاود الرفع.`
-              : `Expédiée (${tracking}), mais la sauvegarde a échoué.`
-          );
-        }
-      } else {
-        const errorMsg =
-          result?.error ||
-          data.error ||
-          (locale === "ar"
-            ? "تعذر إتمام الإرسال لدى شركة التوصيل."
-            : "Échec de l'envoi.");
-        setErrorModal({
-          isOpen: true,
-          message: locale === "ar" ? "حدث خطأ أثناء الإرسال" : "Une erreur est survenue lors de l'envoi.",
-          details: errorMsg,
-        });
-      }
-    } catch {
-      setErrorModal({
-        isOpen: true,
-        message: locale === "ar" ? "حدث خطأ أثناء الإرسال" : "Une erreur est survenue lors de l'envoi.",
-        details: locale === "ar" ? `فشل الاتصال بخادم ${label}` : `Erreur de connexion ${label}`,
-      });
-    } finally {
-      setSingleDispatching(null);
-    }
-  }
-
-  // Bulk Dispatch
-  async function handleBulkDispatch(company: "ecotrack" | "nord_ouest") {
-    const cfg = company === "ecotrack" ? ecotrack : nordEtOuest;
-    const label = company === "ecotrack" ? "EcoTrack" : "Nord Et Ouest";
-
-    if (!cfg?.enabled || !cfg.token) {
-      setErrorModal({
-        isOpen: true,
-        message: locale === "ar" ? "حدث خطأ أثناء الإرسال" : "Une erreur est survenue lors de l'envoi.",
-        details:
-          locale === "ar"
-            ? `يرجى ضبط وتفعيل ربط ${label} في الإعدادات أولاً.`
-            : `Configurez et activez ${label} dans les paramètres d'abord.`,
-      });
-      return;
-    }
-
-    const selectedOrders = orders.filter((o) => selectedOrderIds.includes(o.id));
-    if (selectedOrders.length === 0) {
-      toast(locale === "ar" ? "يرجى تحديد طلب واحد على الأقل" : "Sélectionnez au moins une commande");
-      return;
-    }
-
-    setBulkDispatching(company);
-    try {
-      const ordersPayload = selectedOrders.map((o) => ({
-        id: o.id,
-        reference: o.reference,
-        customerName: o.customerName,
-        phone: o.phone,
-        phone2: o.phone2 || "",
-        wilaya: o.wilaya,
-        commune: o.commune,
-        address: o.address,
-        total: o.total,
-        shipping: o.shipping,
-        isStopdesk: o.isStopdesk || false,
-        notes: o.notes || "",
-        items: o.items.map((i) => ({
-          name: i.name,
-          quantity: i.quantity,
-          unitPrice: i.unitPrice,
-        })),
-      }));
-
-      const res = await fetch("/api/delivery/dispatch", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          company,
-          token: cfg.token,
-          baseUrl: cfg.baseUrl,
-          orders: ordersPayload,
-        }),
-      });
-
-      const data = await res.json();
-      const results: Array<{ orderId?: string; success: boolean; trackingCode?: string; labelUrl?: string; error?: string }> = data.results || [];
-
-      let successCount = 0;
-      let failCount = 0;
-      let persistenceFailureCount = 0;
-      const failedOrderIds: string[] = [];
-
-      for (const order of selectedOrders) {
-        const result = results.find((r) => r.orderId === order.id);
-        if (!result?.success || typeof result.trackingCode !== "string") {
-          failCount++;
-          failedOrderIds.push(order.id);
-          continue;
-        }
-        successCount++;
-        try {
-          await updateOrderDelivery(order.id, {
-            deliveryCompany: company,
-            trackingCode: result.trackingCode,
-            status: "shipped",
-            labelUrl: result.labelUrl,
-          });
-          onStatusChange(order.id, "shipped");
-        } catch {
-          persistenceFailureCount++;
-        }
-      }
-
-      if (failCount > 0) {
-        const firstErr = results.find((r) => !r.success && r.error)?.error;
-        setErrorModal({
-          isOpen: true,
-          message: locale === "ar" ? "حدث خطأ أثناء الإرسال" : "Une erreur est survenue lors de l'envoi.",
-          details: firstErr || (locale === "ar" ? `فشل إرسال ${failCount} طلب إلى ${label}.` : `Échec de l'envoi de ${failCount} commande(s).`),
-        });
-      } else {
-        toast(
-          locale === "ar"
-            ? `تم إنشاء ${successCount} شحنة بنجاح لدى ${label}.`
-            : `${successCount} envoi(s) créé(s) par ${label}.`
-        );
-      }
-      setSelectedOrderIds(failedOrderIds);
-    } catch {
-      setErrorModal({
-        isOpen: true,
-        message: locale === "ar" ? "حدث خطأ أثناء الإرسال" : "Une erreur est survenue lors de l'envoi.",
-        details: locale === "ar" ? `فشل الاتصال بخادم ${label}` : `Erreur de connexion ${label}`,
-      });
-    } finally {
-      setBulkDispatching(null);
-    }
-  }
-
   function handleExportCsv() {
     const listToExport = selectedOrderIds.length > 0
       ? orders.filter((o) => selectedOrderIds.includes(o.id))
@@ -796,38 +574,11 @@ export function AdminOrdersTable({
             <span>{locale === "ar" ? "طباعة" : "Imprimer"}</span>
           </button>
 
-          {/* Delivery Dispatch Buttons */}
-          <div className="flex flex-wrap items-center gap-1">
-            <button
-              type="button"
-              disabled={selectedOrderIds.length === 0 || bulkDispatching !== null}
-              onClick={() => handleBulkDispatch("ecotrack")}
-              className="flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white shadow-xs hover:bg-emerald-700 disabled:opacity-50"
-              title={locale === "ar" ? "رفع الطلبات المحددة إلى EcoTrack" : "Expédier vers EcoTrack"}
-            >
-              {bulkDispatching === "ecotrack" ? (
-                <span className="animate-spin">⏳</span>
-              ) : (
-                <Truck size={13} />
-              )}
-              <span>{locale === "ar" ? "رفع لـ EcoTrack" : "EcoTrack"}</span>
-            </button>
-
-            <button
-              type="button"
-              disabled={selectedOrderIds.length === 0 || bulkDispatching !== null}
-              onClick={() => handleBulkDispatch("nord_ouest")}
-              className="flex items-center gap-1.5 rounded-xl bg-blue-600 px-3 py-1.5 text-xs font-bold text-white shadow-xs hover:bg-blue-700 disabled:opacity-50"
-              title={locale === "ar" ? "رفع الطلبات المحددة إلى Nord Et Ouest" : "Expédier vers Nord Et Ouest"}
-            >
-              {bulkDispatching === "nord_ouest" ? (
-                <span className="animate-spin">⏳</span>
-              ) : (
-                <Truck size={13} />
-              )}
-              <span>{locale === "ar" ? "رفع لـ Nord Et Ouest" : "Nord Et Ouest"}</span>
-            </button>
-          </div>
+          <p className="text-xs text-amber-700 dark:text-amber-300">
+            {locale === "ar"
+              ? "إرسال الطلبات لشركات التوصيل معلّق حتى مراجعة الوثائق الرسمية."
+              : "L'envoi aux transporteurs est suspendu jusqu'à vérification de leur documentation officielle."}
+          </p>
 
           {/* Bulk Status Change */}
           <div className="flex items-center gap-1">
@@ -1354,48 +1105,11 @@ export function AdminOrdersTable({
             {/* Separator */}
             <div className="my-2 border-t border-zinc-800" />
 
-            {/* Delivery Companies Direct Dispatch Options */}
-            <div className="space-y-1">
-              <div className="px-2 py-0.5 text-[10px] font-bold text-zinc-400">
-                {locale === "ar" ? "الرفع المباشر لشركات التوصيل:" : "Expédition directe :"}
-              </div>
-
-              {/* Ecotrack dispatch */}
-              <button
-                type="button"
-                disabled={singleDispatching === activeFloatingOrder.id}
-                onClick={() => {
-                  setFloatingDropdown(null);
-                  void handleSingleDispatch(activeFloatingOrder, "ecotrack");
-                }}
-                className="flex w-full items-center gap-2 rounded-xl bg-emerald-950/50 border border-emerald-700/60 px-2.5 py-2 text-xs font-bold text-emerald-300 transition hover:bg-emerald-900/70 text-start"
-              >
-                {singleDispatching === activeFloatingOrder.id ? (
-                  <span className="animate-spin text-sm">⏳</span>
-                ) : (
-                  <Truck size={14} className="text-emerald-400" />
-                )}
-                <span>{locale === "ar" ? "رفع إلى شركة التوصيل Ecotrack" : "Expédier via EcoTrack"}</span>
-              </button>
-
-              {/* Nord Et Ouest dispatch */}
-              <button
-                type="button"
-                disabled={singleDispatching === activeFloatingOrder.id}
-                onClick={() => {
-                  setFloatingDropdown(null);
-                  void handleSingleDispatch(activeFloatingOrder, "nord_ouest");
-                }}
-                className="flex w-full items-center gap-2 rounded-xl bg-blue-950/50 border border-blue-700/60 px-2.5 py-2 text-xs font-bold text-blue-300 transition hover:bg-blue-900/70 text-start"
-              >
-                {singleDispatching === activeFloatingOrder.id ? (
-                  <span className="animate-spin text-sm">⏳</span>
-                ) : (
-                  <Truck size={14} className="text-blue-400" />
-                )}
-                <span>{locale === "ar" ? "رفع إلى شركة التوصيل Nord Et Ouest" : "Expédier via Nord Et Ouest"}</span>
-              </button>
-            </div>
+            <p className="px-2 py-2 text-xs text-amber-300">
+              {locale === "ar"
+                ? "إرسال الشحنات معلّق حتى التحقق من الوثائق الرسمية."
+                : "Expédition en attente de vérification des documents officiels."}
+            </p>
           </div>
         </>
       )}
@@ -1414,13 +1128,6 @@ export function AdminOrdersTable({
         />
       )}
 
-      {/* Dispatch Error Modal */}
-      <DispatchErrorModal
-        isOpen={Boolean(errorModal?.isOpen)}
-        onClose={() => setErrorModal(null)}
-        message={errorModal?.message}
-        details={errorModal?.details}
-      />
     </div>
   );
 }
