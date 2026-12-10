@@ -10,7 +10,7 @@ import { useWishlistStore } from "@/stores/wishlist-store";
 import { RatingStars } from "@/components/ui/rating-stars";
 import { useHydrated } from "@/hooks/use-hydrated";
 
-export function ProductCard({ product }: { product: Product }) {
+export function ProductCard({ product, eager = false }: { product: Product; eager?: boolean }) {
   const { locale, dict } = useLocale();
   const hydrated = useHydrated();
   const toggle = useWishlistStore((s) => s.toggle);
@@ -26,6 +26,8 @@ export function ProductCard({ product }: { product: Product }) {
             alt={product.name[locale]}
             fill
             sizes="(max-width: 768px) 50vw, 25vw"
+            loading={eager ? "eager" : "lazy"}
+            fetchPriority={eager ? "high" : "auto"}
             className="object-cover transition-transform duration-500 group-hover:scale-[1.03]"
           />
         </Link>

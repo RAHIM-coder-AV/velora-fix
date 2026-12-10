@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { deleteOrder, fetchCatalog } from "@/lib/supabase/data";
+import { deleteOrder, fetchCatalog, fetchCatalogCore } from "@/lib/supabase/data";
 
 function clientWithDeleteResult(result: {
   data: { id: string } | null;
@@ -55,6 +55,12 @@ test("catalog loading does not wait for reviews", async () => {
     "product_variants",
     "products",
   ]);
+});
+
+test("core catalog loading requests only products and categories first", async () => {
+  const requestedTables: string[] = [];
+  await fetchCatalogCore(catalogClient(requestedTables));
+  assert.deepEqual(requestedTables.sort(), ["categories", "products"]);
 });
 
 test("deleteOrder succeeds only when the database returns the deleted order", async () => {

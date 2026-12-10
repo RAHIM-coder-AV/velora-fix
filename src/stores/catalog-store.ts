@@ -11,7 +11,6 @@ import {
   getLocalProductsToImport,
   isPersistedProductId,
   mergeCatalogProducts,
-  removeSeedProducts,
 } from "@/lib/catalog/catalog-sync";
 import { createClient } from "@/lib/supabase/client";
 import { isSupabaseConfigured } from "@/lib/supabase/configured";
@@ -223,14 +222,28 @@ export const useCatalogStore = create<CatalogState>()((set, get) => ({
     }
     set({ catalogLoadState: "loading" });
     try {
-      const { categories, products } = await db.fetchCatalog(client);
-      const finalProducts = mergeCatalogProducts(products, get().products);
+      const { categories, products: coreProducts } = await db.fetchCatalogCore(client);
+      const finalProducts = mergeCatalogProducts(coreProducts, get().products);
       set((state) => ({
         categories: categories.length ? categories : state.categories,
         products: finalProducts,
         catalogLoadState: "ready",
       }));
       saveProducts(finalProducts);
+
+      void db.enrichCatalogProducts(client, finalProducts).then((enrichedProducts) => {
+        const enrichedMap = new Map(enrichedProducts.map((product) => [product.id, product]));
+        set((state) => {
+          const nextProducts = state.products.map(
+            (product) => enrichedMap.get(product.id) ?? product,
+          );
+          saveProducts(nextProducts);
+          return { products: nextProducts };
+        });
+      }).catch((error) => {
+        console.warn("Could not load catalog images and variants:", error);
+      });
+
       void db.fetchReviews(client).then((reviews) => {
         const reviewsByProduct = new Map<string, Review[]>();
         for (const review of reviews) {
