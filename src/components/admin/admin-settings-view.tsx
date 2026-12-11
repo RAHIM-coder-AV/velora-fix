@@ -243,8 +243,9 @@ export function AdminSettingsView({
           <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
             {([
               { title: locale === "ar" ? "أسعار الشحن والتوصيل" : "Tarifs de livraison", description: locale === "ar" ? "تعديل أسعار المنزل والمكتب حسب 58 ولاية." : "Tarifs domicile et point relais par wilaya.", icon: Truck, tab: "delivery" as const },
+              { title: locale === "ar" ? "ربط شركات التوصيل" : "Transporteurs et livraison", description: locale === "ar" ? "ربط Ecotrack وHHD وSAMEX وDHD وشركات شحن أخرى عبر بيانات API الخاصة بكل متجر." : "Connectez Ecotrack, HHD, SAMEX, DHD et d’autres transporteurs.", icon: Truck, tab: "integrations" as const },
               { title: locale === "ar" ? "إشعارات الطلبات (Telegram & WhatsApp)" : "Notifications Telegram & WhatsApp", description: locale === "ar" ? "تنبيهات فورية في هاتفك عند كل طلب جديد ورسائل للزبائن." : "Alertes instantanées et messages WhatsApp.", icon: Send, tab: "notifications" as const },
-              { title: locale === "ar" ? "الربط مع الخدمات" : "Intégrations", description: locale === "ar" ? "إعداد Meta Pixel وTikTok وخدمات الشحن." : "Meta Pixel, TikTok et transporteurs.", icon: Share2, tab: "integrations" as const },
+              { title: locale === "ar" ? "الربط الإعلاني" : "Pixels publicitaires", description: locale === "ar" ? "إعداد Meta Pixel وTikTok." : "Configurer Meta Pixel et TikTok.", icon: Share2, tab: "pixels" as const },
               { title: locale === "ar" ? "تصميم وقالب المتجر" : "Design & Modèle de la boutique", description: locale === "ar" ? "تحرير محتوى الصفحة الرئيسية وقالب العرض والأقسام." : "Personnaliser l’accueil et le modèle de la boutique.", icon: Palette, tab: "homepage" as const },
               { title: locale === "ar" ? "لغات المتجر (العربية والفرنسية)" : "Langues (Arabe & Français)", description: locale === "ar" ? "إدارة لغة المتجر والتبديل بين العربية والفرنسية." : "Gérer les langues disponibles et la langue par défaut.", icon: Languages, tab: "languages" as const },
               { title: locale === "ar" ? "هوية المتجر" : "Identité du magasin", description: locale === "ar" ? "اسم المتجر وشعاره النصي ورابط الشعار." : "Nom, slogan et logo de la boutique.", icon: Store, tab: "identity" as const },
@@ -336,7 +337,7 @@ export function AdminSettingsView({
             }`}
           >
             <Share2 size={14} className="text-emerald-600" />
-            <span>{locale === "ar" ? "ربط الخدمات" : "Intégrations"}</span>
+            <span>{locale === "ar" ? "ربط شركات التوصيل" : "Transporteurs"}</span>
           </button>
 
           <button
