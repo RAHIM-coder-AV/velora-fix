@@ -165,6 +165,7 @@ interface OrderItemRow {
 
 interface OrderRow {
   id: string;
+  store_id?: string;
   reference: string;
   user_id: string | null;
   email: string;
@@ -274,6 +275,7 @@ const mapOrderItem = (r: OrderItemRow): OrderItem => ({
 
 const mapOrder = (r: OrderRow): Order => ({
   id: r.id,
+  storeId: r.store_id ?? undefined,
   reference: r.reference,
   userId: r.user_id ?? undefined,
   email: r.email,

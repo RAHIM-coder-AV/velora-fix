@@ -16,10 +16,16 @@ export async function listManageableStores(): Promise<{
   const supabase = await createServerSupabase();
   if (!supabase) return null;
 
-  const {
-    data: { user },
-    error: authError,
-  } = await supabase.auth.getUser();
+  let user;
+  let authError;
+  try {
+    const result = await supabase.auth.getUser();
+    user = result.data.user;
+    authError = result.error;
+  } catch (error) {
+    void error;
+    return null;
+  }
   if (authError) throw authError;
   if (!user) return null;
 
@@ -65,10 +71,16 @@ export async function requireStoreAdmin(storeId: string): Promise<string | null>
   const supabase = await createServerSupabase();
   if (!supabase) return null;
 
-  const {
-    data: { user },
-    error: authError,
-  } = await supabase.auth.getUser();
+  let user;
+  let authError;
+  try {
+    const result = await supabase.auth.getUser();
+    user = result.data.user;
+    authError = result.error;
+  } catch (error) {
+    void error;
+    return null;
+  }
   if (authError) throw authError;
   if (!user) return null;
 

@@ -707,7 +707,11 @@ export function AdminOrdersTable({
                         {o.trackingCode && (
                           <div className="mt-1 inline-flex items-center gap-1 rounded-md bg-indigo-50 px-1.5 py-0.5 font-mono text-[9px] font-bold text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300">
                             <Truck size={10} className="text-indigo-600" />
-                            <span>{o.deliveryCompany === "nord_ouest" ? "NO:" : "ECO:"}</span>
+                            <span>
+                              {o.deliveryCompany
+                                ? `${o.deliveryCompany.toUpperCase()}:`
+                                : "TR:"}
+                            </span>
                             <span>{o.trackingCode}</span>
                             <button
                               type="button"

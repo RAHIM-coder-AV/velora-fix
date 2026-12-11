@@ -14,8 +14,14 @@ export type NormalizedShipmentStatus =
   | "unknown";
 
 export interface DeliveryProviderCapabilities {
+  authenticate: boolean;
+  validateConnection: boolean;
+  createShipment: boolean;
   cancelShipment: boolean;
+  generateLabel: boolean;
   trackShipment: boolean;
+  getShipmentStatus: boolean;
+  listServices: boolean;
   listWilayas: boolean;
   listCommunes: boolean;
   listStopdesks: boolean;
@@ -23,9 +29,24 @@ export interface DeliveryProviderCapabilities {
   webhooks: boolean;
 }
 
+export interface DeliveryProviderDefinition {
+  code: string;
+  platform: "ecotrack" | "other";
+  displayName: string;
+  documentationStatus: "pending" | "verified";
+  operationsAvailable: boolean;
+  capabilities: DeliveryProviderCapabilities;
+}
+
 export interface DeliveryConnectionTestResult {
   connected: boolean;
   accountLabel?: string;
+}
+
+export interface DeliveryService {
+  code: string;
+  name: string;
+  deliveryTypes: DeliveryType[];
 }
 
 export interface DeliveryLocation {
@@ -65,15 +86,34 @@ export interface ShipmentResult {
   providerShipmentId?: string;
   trackingNumber: string;
   status: NormalizedShipmentStatus;
+  label?: ShippingLabel;
+}
+
+export interface ShippingLabel {
+  url: string;
+  format: "pdf" | "png" | "zpl" | "other";
+}
+
+export interface ShipmentTrackingResult {
+  status: NormalizedShipmentStatus;
+  events: Array<{
+    status: NormalizedShipmentStatus;
+    occurredAt: string;
+    detail?: string;
+  }>;
 }
 
 export interface DeliveryProviderAdapter {
   readonly code: string;
   readonly capabilities: DeliveryProviderCapabilities;
-  testConnection(): Promise<DeliveryConnectionTestResult>;
+  authenticate(): Promise<void>;
+  validateConnection(): Promise<DeliveryConnectionTestResult>;
   createShipment(request: ShipmentRequest, idempotencyKey: string): Promise<ShipmentResult>;
   cancelShipment(providerShipmentId: string): Promise<void>;
-  trackShipment(providerShipmentId: string): Promise<NormalizedShipmentStatus>;
+  generateLabel(providerShipmentId: string): Promise<ShippingLabel>;
+  trackShipment(providerShipmentId: string): Promise<ShipmentTrackingResult>;
+  getShipmentStatus(providerShipmentId: string): Promise<NormalizedShipmentStatus>;
+  getAvailableServices(): Promise<DeliveryService[]>;
   getWilayas(): Promise<DeliveryLocation[]>;
   getCommunes(wilayaCode: string): Promise<DeliveryLocation[]>;
   getStopdesks(wilayaCode: string, communeCode?: string): Promise<DeliveryLocation[]>;

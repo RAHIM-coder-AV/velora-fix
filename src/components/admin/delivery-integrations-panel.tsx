@@ -1,9 +1,24 @@
 "use client";
 
 import { useEffect, useMemo, useState, type FormEvent } from "react";
-import { Pencil, Plus, Save, ShieldCheck, Trash2, Truck, X } from "lucide-react";
+import {
+  Info,
+  KeyRound,
+  Pencil,
+  Plus,
+  Power,
+  Save,
+  ShieldCheck,
+  Star,
+  TestTube2,
+  Trash2,
+  Truck,
+  X,
+} from "lucide-react";
 import { useLocale } from "@/providers/locale-provider";
 import { ECOTRACK_PROVIDER_CODE } from "@/lib/delivery/constants";
+import type { DeliveryProviderDefinition } from "@/lib/delivery/types";
+import { listDeliveryProviderDefinitions } from "@/lib/delivery/provider-registry";
 
 interface StoreOption {
   id: string;
@@ -21,6 +36,8 @@ interface DeliveryIntegration {
   enabled: boolean;
   connectionStatus: string;
   lastTestedAt: string | null;
+  lastSyncedAt: string | null;
+  defaultForOrders: boolean;
   createdAt: string;
   hasCredentials: boolean;
 }
@@ -28,6 +45,7 @@ interface DeliveryIntegration {
 interface IntegrationsResponse {
   stores: StoreOption[];
   integrations: DeliveryIntegration[];
+  supportedProviders: DeliveryProviderDefinition[];
 }
 
 interface CredentialField {
@@ -41,7 +59,8 @@ function isIntegrationsResponse(value: unknown): value is IntegrationsResponse {
     !!value &&
     typeof value === "object" &&
     Array.isArray((value as IntegrationsResponse).stores) &&
-    Array.isArray((value as IntegrationsResponse).integrations)
+    Array.isArray((value as IntegrationsResponse).integrations) &&
+    Array.isArray((value as IntegrationsResponse).supportedProviders)
   );
 }
 
@@ -50,7 +69,11 @@ export function DeliveryIntegrationsPanel() {
   const isArabic = locale === "ar";
   const [stores, setStores] = useState<StoreOption[]>([]);
   const [integrations, setIntegrations] = useState<DeliveryIntegration[]>([]);
+  const [supportedProviders, setSupportedProviders] = useState<DeliveryProviderDefinition[]>(
+    listDeliveryProviderDefinitions(),
+  );
   const [selectedStoreId, setSelectedStoreId] = useState("");
+  const [selectedProviderCode, setSelectedProviderCode] = useState(ECOTRACK_PROVIDER_CODE);
   const [courierName, setCourierName] = useState("");
   const [baseUrl, setBaseUrl] = useState("");
   const [credentialFields, setCredentialFields] = useState<CredentialField[]>([
@@ -58,6 +81,8 @@ export function DeliveryIntegrationsPanel() {
   ]);
   const [nextCredentialFieldId, setNextCredentialFieldId] = useState(1);
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [dialogOpen, setDialogOpen] = useState(false);
+  const [dialogTab, setDialogTab] = useState<"details" | "credentials">("details");
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [errorMessage, setErrorMessage] = useState("");
@@ -86,6 +111,7 @@ export function DeliveryIntegrationsPanel() {
         if (!active) return;
         setStores(result.stores);
         setIntegrations(result.integrations);
+        setSupportedProviders(result.supportedProviders);
         setSelectedStoreId((current) =>
           result.stores.some((store) => store.id === current)
             ? current
@@ -119,8 +145,23 @@ export function DeliveryIntegrationsPanel() {
   function resetForm() {
     setCourierName("");
     setBaseUrl("");
+    setSelectedProviderCode(ECOTRACK_PROVIDER_CODE);
     setCredentialFields([{ id: 0, name: "", value: "" }]);
     setEditingId(null);
+    setDialogOpen(false);
+    setDialogTab("details");
+  }
+
+  function startNewIntegration(providerCode: string) {
+    resetForm();
+    setSelectedProviderCode(providerCode);
+    const provider = supportedProviders.find((item) => item.code === providerCode);
+    setCourierName(
+      providerCode === "custom" || providerCode === ECOTRACK_PROVIDER_CODE
+        ? ""
+        : provider?.displayName ?? "",
+    );
+    setDialogOpen(true);
   }
 
   async function reload() {
@@ -140,6 +181,7 @@ export function DeliveryIntegrationsPanel() {
     }
     setStores(result.stores);
     setIntegrations(result.integrations);
+    setSupportedProviders(result.supportedProviders);
   }
 
   async function saveIntegration(event: FormEvent<HTMLFormElement>) {
@@ -180,8 +222,12 @@ export function DeliveryIntegrationsPanel() {
         body: JSON.stringify({
           storeId: selectedStoreId,
           integrationId: editingId ?? undefined,
-          providerCode: ECOTRACK_PROVIDER_CODE,
-          courierName,
+          providerCode: selectedProviderCode,
+          courierName:
+            selectedProviderCode === "custom" ||
+            selectedProviderCode === ECOTRACK_PROVIDER_CODE
+              ? courierName
+              : undefined,
           baseUrl,
           ...(fields.length ? { credentials } : {}),
         }),
@@ -220,9 +266,12 @@ export function DeliveryIntegrationsPanel() {
   function editIntegration(integration: DeliveryIntegration) {
     setSelectedStoreId(integration.storeId);
     setEditingId(integration.id);
+    setSelectedProviderCode(integration.providerCode);
     setCourierName(integration.courierName);
     setBaseUrl(integration.baseUrl);
     setCredentialFields([{ id: 0, name: "", value: "" }]);
+    setDialogTab("details");
+    setDialogOpen(true);
     setErrorMessage("");
     setNotice("");
   }
@@ -273,6 +322,128 @@ export function DeliveryIntegrationsPanel() {
     }
   }
 
+  async function testConnection(integration: DeliveryIntegration) {
+    setErrorMessage("");
+    setNotice("");
+    try {
+      const response = await fetch("/api/admin/delivery-integrations/test", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          storeId: integration.storeId,
+          integrationId: integration.id,
+        }),
+      });
+      const result: unknown = await response.json();
+      if (!response.ok) {
+        throw new Error(
+          result && typeof result === "object" && "error" in result &&
+          typeof result.error === "string"
+            ? result.error
+            : isArabic
+              ? "تعذر اختبار اتصال الشركة."
+              : "Impossible de tester la connexion.",
+        );
+      }
+      await reload();
+      setNotice(isArabic ? "تم اختبار الاتصال." : "Connexion testée.");
+    } catch (error) {
+      setErrorMessage(
+        error instanceof Error
+          ? error.message
+          : isArabic
+            ? "تعذر اختبار الاتصال."
+            : "Impossible de tester la connexion.",
+      );
+    }
+  }
+
+  async function setDefaultIntegration(integration: DeliveryIntegration) {
+    setErrorMessage("");
+    setNotice("");
+    try {
+      const response = await fetch("/api/admin/delivery-integrations", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "set-default",
+          storeId: integration.storeId,
+          integrationId: integration.id,
+        }),
+      });
+      const result: unknown = await response.json();
+      if (!response.ok) {
+        throw new Error(
+          result && typeof result === "object" && "error" in result &&
+          typeof result.error === "string"
+            ? result.error
+            : isArabic
+              ? "لا يمكن تعيين شركة غير متحققة كافتراضية."
+              : "Un transporteur non vérifié ne peut pas être défini par défaut.",
+        );
+      }
+      await reload();
+      setNotice(isArabic ? "تم تحديث شركة التوصيل الافتراضية." : "Transporteur par défaut mis à jour.");
+    } catch (error) {
+      setErrorMessage(
+        error instanceof Error
+          ? error.message
+          : isArabic
+            ? "تعذر تحديث الشركة الافتراضية."
+            : "Impossible de définir le transporteur par défaut.",
+      );
+    }
+  }
+
+  async function setIntegrationEnabled(
+    integration: DeliveryIntegration,
+    enabled: boolean,
+  ) {
+    setErrorMessage("");
+    setNotice("");
+    try {
+      const response = await fetch("/api/admin/delivery-integrations", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "set-enabled",
+          storeId: integration.storeId,
+          integrationId: integration.id,
+          enabled,
+        }),
+      });
+      const result: unknown = await response.json();
+      if (!response.ok) {
+        throw new Error(
+          result && typeof result === "object" && "error" in result &&
+          typeof result.error === "string"
+            ? result.error
+            : isArabic
+              ? "يلزم اتصال موثق قبل تفعيل الشركة."
+              : "Une connexion vérifiée est requise pour activer ce transporteur.",
+        );
+      }
+      await reload();
+      setNotice(
+        enabled
+          ? isArabic
+            ? "تم تفعيل شركة التوصيل."
+            : "Transporteur activé."
+          : isArabic
+            ? "تم تعطيل شركة التوصيل."
+            : "Transporteur désactivé.",
+      );
+    } catch (error) {
+      setErrorMessage(
+        error instanceof Error
+          ? error.message
+          : isArabic
+            ? "تعذر تحديث حالة الشركة."
+            : "Impossible de modifier l'état du transporteur.",
+      );
+    }
+  }
+
   function updateCredentialField(
     id: number,
     patch: Partial<Pick<CredentialField, "name" | "value">>,
@@ -294,6 +465,10 @@ export function DeliveryIntegrationsPanel() {
     }
     return isArabic ? "غير متحقق" : "Non vérifié";
   }
+
+  const needsCustomCourierName =
+    selectedProviderCode === "custom" ||
+    selectedProviderCode === ECOTRACK_PROVIDER_CODE;
 
   return (
     <section className="space-y-6">
@@ -349,6 +524,59 @@ export function DeliveryIntegrationsPanel() {
         </p>
       )}
 
+      <section className="space-y-3">
+        <div>
+          <h2 className="text-sm font-bold text-zinc-800 dark:text-zinc-100">
+            {isArabic ? "ربط شركات التوصيل" : "Connecter les transporteurs"}
+          </h2>
+          <p className="mt-1 text-xs text-zinc-500">
+            {isArabic
+              ? "اختر شركة وأدخل بيانات API الخاصة بها. الحفظ يتطلب تسجيل دخول مدير مرتبط بـSupabase."
+              : "Choisissez un transporteur et saisissez ses identifiants API. La connexion nécessite une session administrateur Supabase."}
+          </p>
+        </div>
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          {supportedProviders.map((provider) => (
+            <article
+              key={provider.code}
+              className="overflow-hidden rounded-2xl border border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-900"
+            >
+              <div className="flex items-start justify-between gap-3 p-4">
+                <div className="flex min-w-0 items-center gap-3">
+                  <span className="grid size-12 shrink-0 place-items-center rounded-xl bg-purple-100 text-purple-700 dark:bg-purple-950/50 dark:text-purple-300">
+                    <Truck size={21} />
+                  </span>
+                  <div className="min-w-0">
+                    <h3 className="truncate font-bold text-zinc-900 dark:text-zinc-100">
+                      {provider.displayName}
+                    </h3>
+                    <p className="mt-1 text-xs text-zinc-500">
+                      {provider.documentationStatus === "verified"
+                        ? isArabic
+                          ? "توثيق موثق"
+                          : "Documentation vérifiée"
+                        : isArabic
+                          ? "يتطلب توثيق API"
+                          : "Documentation API requise"}
+                    </p>
+                  </div>
+                </div>
+              </div>
+              <div className="border-t border-zinc-200 p-3 dark:border-zinc-800">
+                <button
+                  type="button"
+                  onClick={() => startNewIntegration(provider.code)}
+                  disabled={!selectedStoreId}
+                  className="w-full rounded-lg bg-purple-700 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-purple-800 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  {isArabic ? "خيارات الربط" : "Options de connexion"}
+                </button>
+              </div>
+            </article>
+          ))}
+        </div>
+      </section>
+
       {stores.length > 0 && (
         <div className="grid gap-6 xl:grid-cols-[minmax(0,1.2fr)_minmax(20rem,0.8fr)]">
           <div className="space-y-3">
@@ -397,6 +625,27 @@ export function DeliveryIntegrationsPanel() {
                                 : "Identifiants chiffrés"}
                             </span>
                           )}
+                          {integration.defaultForOrders && (
+                            <span className="rounded-full bg-blue-100 px-2 py-1 text-blue-800 dark:bg-blue-950/50 dark:text-blue-300">
+                              {isArabic ? "الافتراضية للطلبات" : "Par défaut"}
+                            </span>
+                          )}
+                          {integration.lastSyncedAt && (
+                            <span className="text-zinc-500">
+                              {isArabic ? "آخر مزامنة: " : "Dernière synchro : "}
+                              {new Date(integration.lastSyncedAt).toLocaleString(
+                                isArabic ? "ar-DZ" : "fr-DZ",
+                              )}
+                            </span>
+                          )}
+                          {integration.lastTestedAt && (
+                            <span className="text-zinc-500">
+                              {isArabic ? "آخر اختبار: " : "Dernier test : "}
+                              {new Date(integration.lastTestedAt).toLocaleString(
+                                isArabic ? "ar-DZ" : "fr-DZ",
+                              )}
+                            </span>
+                          )}
                         </div>
                       </div>
                     </div>
@@ -419,74 +668,211 @@ export function DeliveryIntegrationsPanel() {
                       </button>
                     </div>
                   </div>
-                  <button
-                    type="button"
-                    disabled
-                    title={
-                      isArabic
-                        ? "يتطلب وثائق API رسمية"
-                        : "Documentation API officielle requise"
-                    }
-                    className="mt-4 cursor-not-allowed rounded-lg bg-zinc-100 px-3 py-2 text-xs font-semibold text-zinc-500 dark:bg-zinc-800"
-                  >
-                    {isArabic
-                      ? "اختبار الاتصال — معلّق"
-                      : "Tester la connexion — en attente"}
-                  </button>
+                  <div className="mt-4 flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      onClick={() => void testConnection(integration)}
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-zinc-100 px-3 py-2 text-xs font-semibold text-zinc-700 hover:bg-zinc-200 dark:bg-zinc-800 dark:text-zinc-200 dark:hover:bg-zinc-700"
+                    >
+                      <TestTube2 size={14} />
+                      {isArabic ? "اختبار الاتصال" : "Tester la connexion"}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void setIntegrationEnabled(integration, !integration.enabled)
+                      }
+                      disabled={
+                        !integration.enabled &&
+                        integration.connectionStatus !== "connected"
+                      }
+                      title={
+                        !integration.enabled &&
+                        integration.connectionStatus !== "connected"
+                          ? isArabic
+                            ? "اختبر اتصالًا موثقًا قبل التفعيل."
+                            : "Testez une connexion vérifiée avant l'activation."
+                          : undefined
+                      }
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-300 px-3 py-2 text-xs font-semibold text-zinc-700 disabled:cursor-not-allowed disabled:opacity-45 dark:border-zinc-700 dark:text-zinc-200"
+                    >
+                      <Power size={14} />
+                      {integration.enabled
+                        ? isArabic
+                          ? "تعطيل"
+                          : "Désactiver"
+                        : isArabic
+                          ? "تفعيل"
+                          : "Activer"}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void setDefaultIntegration(integration)}
+                      disabled={
+                        integration.defaultForOrders ||
+                        !integration.enabled ||
+                        integration.connectionStatus !== "connected"
+                      }
+                      title={
+                        isArabic
+                          ? "يلزم توثيق الشركة والتحقق من اتصالها أولًا."
+                          : "Documentation et connexion vérifiées requises."
+                      }
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-300 px-3 py-2 text-xs font-semibold text-zinc-700 disabled:cursor-not-allowed disabled:opacity-45 dark:border-zinc-700 dark:text-zinc-200"
+                    >
+                      <Star size={14} />
+                      {integration.defaultForOrders
+                        ? isArabic
+                          ? "الافتراضية"
+                          : "Par défaut"
+                        : isArabic
+                          ? "تعيين كافتراضية"
+                          : "Définir par défaut"}
+                    </button>
+                  </div>
                 </article>
               ))
             )}
           </div>
 
+          {dialogOpen && (
+          <div
+            className="fixed inset-0 z-[100] flex items-center justify-center bg-black/70 p-3 backdrop-blur-sm sm:p-6"
+            onMouseDown={(event) => {
+              if (event.target === event.currentTarget && !saving) resetForm();
+            }}
+          >
           <form
             onSubmit={(event) => void saveIntegration(event)}
-            className="space-y-4 rounded-2xl border border-zinc-200 bg-white p-5 dark:border-zinc-800 dark:bg-zinc-900"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="delivery-connection-title"
+            className="flex max-h-[92vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-zinc-700 bg-[#171719] text-zinc-100 shadow-2xl"
           >
-            <div className="flex items-center justify-between gap-3">
-              <h2 className="text-sm font-bold text-zinc-900 dark:text-zinc-100">
+            <div className="flex items-center justify-between border-b border-zinc-700 px-5 py-4">
+              <h2 id="delivery-connection-title" className="text-base font-bold">
                 {editingId
                   ? isArabic
-                    ? "تعديل إعدادات الشركة"
+                    ? "تعديل بيانات الربط"
                     : "Modifier le transporteur"
                   : isArabic
-                    ? "إضافة شركة توصيل"
+                    ? "ربط شركة توصيل"
                     : "Ajouter un transporteur"}
               </h2>
-              {editingId && (
-                <button
-                  type="button"
-                  onClick={resetForm}
-                  className="rounded-lg p-2 text-zinc-500 hover:bg-zinc-100 dark:hover:bg-zinc-800"
-                  aria-label={isArabic ? "إلغاء التعديل" : "Annuler la modification"}
-                >
-                  <X size={16} />
-                </button>
-              )}
+              <button
+                type="button"
+                onClick={resetForm}
+                disabled={saving}
+                className="rounded-lg p-2 text-zinc-400 hover:bg-zinc-800 hover:text-white"
+                aria-label={isArabic ? "إغلاق" : "Fermer"}
+              >
+                <X size={18} />
+              </button>
             </div>
 
+            <div className="grid grid-cols-2 border-b border-zinc-700" role="tablist">
+              <button
+                type="button"
+                id="delivery-details-tab"
+                role="tab"
+                aria-selected={dialogTab === "details"}
+                aria-controls="delivery-details-panel"
+                onClick={() => setDialogTab("details")}
+                className={`border-b-2 px-4 py-3 text-sm font-semibold transition ${
+                  dialogTab === "details"
+                    ? "border-purple-500 bg-purple-900/60 text-white"
+                    : "border-transparent text-zinc-400 hover:bg-zinc-800"
+                }`}
+              >
+                {isArabic ? "تفاصيل الشركة" : "Détails du transporteur"}
+              </button>
+              <button
+                type="button"
+                id="delivery-credentials-tab"
+                role="tab"
+                aria-selected={dialogTab === "credentials"}
+                aria-controls="delivery-credentials-panel"
+                onClick={() => setDialogTab("credentials")}
+                className={`border-b-2 px-4 py-3 text-sm font-semibold transition ${
+                  dialogTab === "credentials"
+                    ? "border-purple-500 bg-purple-900/60 text-white"
+                    : "border-transparent text-zinc-400 hover:bg-zinc-800"
+                }`}
+              >
+                {isArabic ? "تفعيل الشركة" : "Connexion API"}
+              </button>
+            </div>
+            <div
+              className="flex-1 space-y-4 overflow-y-auto p-5"
+              dir={isArabic ? "rtl" : "ltr"}
+              role="tabpanel"
+              aria-labelledby={
+                dialogTab === "details"
+                  ? "delivery-details-tab"
+                  : "delivery-credentials-tab"
+              }
+              id={
+                dialogTab === "details"
+                  ? "delivery-details-panel"
+                  : "delivery-credentials-panel"
+              }
+            >
+            {errorMessage && (
+              <p role="alert" className="rounded-lg bg-red-950/50 p-3 text-sm text-red-200">
+                {errorMessage}
+              </p>
+            )}
+            {dialogTab === "details" && (
+            <>
             <label className="block space-y-1 text-xs font-semibold">
               <span>{isArabic ? "منصة الربط" : "Plateforme"}</span>
               <select
-                value={ECOTRACK_PROVIDER_CODE}
-                disabled
-                className="w-full rounded-xl border border-zinc-300 bg-zinc-100 px-3 py-2 text-sm dark:border-zinc-700 dark:bg-zinc-800"
+                value={selectedProviderCode}
+                disabled={!!editingId}
+                onChange={(event) => {
+                  const code = event.target.value;
+                  setSelectedProviderCode(code);
+                  const provider = supportedProviders.find((item) => item.code === code);
+                  setCourierName(
+                    code === "custom" || code === ECOTRACK_PROVIDER_CODE
+                      ? ""
+                      : provider?.displayName ?? "",
+                  );
+                }}
+                className="w-full rounded-xl border border-zinc-700 bg-[#1d1d1f] px-3 py-3 text-sm disabled:opacity-60"
               >
-                <option value={ECOTRACK_PROVIDER_CODE}>
-                  Ecotrack — transporteur indépendant
-                </option>
+                {supportedProviders.map((provider) => (
+                  <option key={provider.code} value={provider.code}>
+                    {provider.displayName}
+                    {provider.documentationStatus !== "verified"
+                      ? isArabic
+                        ? " — بانتظار التوثيق"
+                        : " — documentation requise"
+                      : ""}
+                  </option>
+                ))}
               </select>
             </label>
 
-            <label className="block space-y-1 text-xs font-semibold">
-              <span>{isArabic ? "اسم شركة التوصيل" : "Nom du transporteur"}</span>
-              <input
-                required
-                maxLength={120}
-                value={courierName}
-                onChange={(event) => setCourierName(event.target.value)}
-                className="w-full rounded-xl border border-zinc-300 bg-white px-3 py-2 text-sm dark:border-zinc-700 dark:bg-zinc-950"
-              />
-            </label>
+            {needsCustomCourierName && (
+              <label className="block space-y-1 text-xs font-semibold">
+                <span>{isArabic ? "اسم شركة التوصيل" : "Nom du transporteur"}</span>
+                <input
+                  required
+                  maxLength={120}
+                  value={courierName}
+                  onChange={(event) => setCourierName(event.target.value)}
+                  className="w-full rounded-xl border border-zinc-700 bg-[#1d1d1f] px-3 py-3 text-sm"
+                />
+              </label>
+            )}
+
+            <div className="flex items-start gap-2 rounded-lg border border-amber-900 bg-amber-950/30 p-3 text-xs leading-5 text-amber-200">
+                <Info className="mt-0.5 shrink-0" size={15} />
+                {isArabic
+                  ? "يُحفظ الإعداد لهذه الشركة فقط. العمليات الفعلية ستبقى معطلة حتى توثيق API وإضافة Adapter واختباره."
+                  : "Cette configuration est propre à ce transporteur. Les opérations restent désactivées tant que son API n'est pas documentée et son adapter testé."}
+            </div>
 
             <label className="block space-y-1 text-xs font-semibold">
               <span>{isArabic ? "رابط API الأساسي" : "URL de base API"}</span>
@@ -497,7 +883,7 @@ export function DeliveryIntegrationsPanel() {
                 placeholder="https://"
                 value={baseUrl}
                 onChange={(event) => setBaseUrl(event.target.value)}
-                className="w-full rounded-xl border border-zinc-300 bg-white px-3 py-2 font-mono text-sm dark:border-zinc-700 dark:bg-zinc-950"
+                className="w-full rounded-xl border border-zinc-700 bg-[#1d1d1f] px-3 py-3 font-mono text-sm"
               />
               <span className="block font-normal text-zinc-500">
                 {isArabic
@@ -506,7 +892,26 @@ export function DeliveryIntegrationsPanel() {
               </span>
             </label>
 
-            <div className="space-y-2">
+            </>
+            )}
+
+            {dialogTab === "credentials" && (
+            <div className="space-y-4">
+              <div className="flex items-start gap-2 rounded-xl border border-purple-900 bg-purple-950/30 p-4 text-sm text-purple-100">
+                <KeyRound className="mt-0.5 shrink-0 text-purple-300" size={17} />
+                <p className="leading-6">
+                  {isArabic
+                    ? "أدخل أسماء الحقول وقيمها كما تظهر في حساب API الخاص بك. تُشفّر القيم على الخادم ولا يمكن عرضها بعد الحفظ."
+                    : "Saisissez les champs et valeurs fournis par votre compte API. Les secrets sont chiffrés côté serveur et ne seront pas réaffichés."}
+                </p>
+              </div>
+              {editingId && (
+                <p className="text-xs text-zinc-400">
+                  {isArabic
+                    ? "القيم المحفوظة مخفية. اتركها فارغة للاحتفاظ بها، أو أدخل قيماً جديدة لاستبدالها."
+                    : "Les valeurs enregistrées sont masquées. Laissez vide pour les conserver ou saisissez de nouvelles valeurs."}
+                </p>
+              )}
               <div>
                 <h3 className="text-xs font-bold">
                   {isArabic ? "حقول بيانات الاعتماد" : "Champs d'identification"}
@@ -525,13 +930,25 @@ export function DeliveryIntegrationsPanel() {
                 <div key={field.id} className="grid grid-cols-[1fr_1.2fr_auto] gap-2">
                   <input
                     aria-label={isArabic ? "اسم الحقل" : "Nom du champ"}
-                    placeholder={isArabic ? "اسم الحقل" : "Nom du champ"}
+                    placeholder={
+                      isArabic
+                        ? "مثال: API Token أو Account ID"
+                        : "Ex. API Token ou Account ID"
+                    }
+                    list={`credential-field-options-${field.id}`}
                     value={field.name}
                     onChange={(event) =>
                       updateCredentialField(field.id, { name: event.target.value })
                     }
-                    className="min-w-0 rounded-lg border border-zinc-300 bg-white px-2 py-2 text-xs dark:border-zinc-700 dark:bg-zinc-950"
+                    className="min-w-0 rounded-lg border border-zinc-700 bg-[#1d1d1f] px-2 py-3 text-xs"
                   />
+                  <datalist id={`credential-field-options-${field.id}`}>
+                    {["apiKey", "apiToken", "accountId", "username", "password"].map(
+                      (fieldName) => (
+                        <option key={fieldName} value={fieldName} />
+                      ),
+                    )}
+                  </datalist>
                   <input
                     aria-label={isArabic ? "قيمة سرية" : "Valeur secrète"}
                     type="password"
@@ -541,7 +958,7 @@ export function DeliveryIntegrationsPanel() {
                     onChange={(event) =>
                       updateCredentialField(field.id, { value: event.target.value })
                     }
-                    className="min-w-0 rounded-lg border border-zinc-300 bg-white px-2 py-2 text-xs dark:border-zinc-700 dark:bg-zinc-950"
+                    className="min-w-0 rounded-lg border border-zinc-700 bg-[#1d1d1f] px-2 py-3 text-xs"
                   />
                   {credentialFields.length > 1 && (
                     <button
@@ -551,7 +968,7 @@ export function DeliveryIntegrationsPanel() {
                           current.filter((entry) => entry.id !== field.id),
                         )
                       }
-                      className="rounded-lg p-2 text-zinc-500 hover:bg-zinc-100 dark:hover:bg-zinc-800"
+                      className="rounded-lg p-2 text-zinc-400 hover:bg-zinc-800"
                       aria-label={isArabic ? "حذف الحقل" : "Supprimer le champ"}
                     >
                       <X size={15} />
@@ -568,17 +985,28 @@ export function DeliveryIntegrationsPanel() {
                   ]);
                   setNextCredentialFieldId((current) => current + 1);
                 }}
-                className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700 dark:text-emerald-300"
+                className="inline-flex items-center gap-1 text-xs font-semibold text-purple-300"
               >
                 <Plus size={14} />
                 {isArabic ? "إضافة حقل" : "Ajouter un champ"}
               </button>
             </div>
+            )}
+            </div>
 
+            <div className="flex items-center justify-between gap-3 border-t border-zinc-700 p-4">
+            <button
+              type="button"
+              onClick={resetForm}
+              disabled={saving}
+              className="rounded-lg border border-zinc-700 px-4 py-2.5 text-sm font-semibold text-zinc-300 hover:bg-zinc-800"
+            >
+              {isArabic ? "إغلاق" : "Fermer"}
+            </button>
             <button
               type="submit"
               disabled={saving || loading || !selectedStoreId}
-              className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-700 px-4 py-3 text-sm font-bold text-white disabled:cursor-not-allowed disabled:opacity-50"
+              className="inline-flex items-center justify-center gap-2 rounded-xl bg-purple-700 px-5 py-3 text-sm font-bold text-white disabled:cursor-not-allowed disabled:opacity-50"
             >
               {editingId ? <Save size={16} /> : <Plus size={16} />}
               {saving
@@ -593,7 +1021,10 @@ export function DeliveryIntegrationsPanel() {
                     ? "حفظ شركة التوصيل"
                     : "Enregistrer le transporteur"}
             </button>
+            </div>
           </form>
+          </div>
+          )}
         </div>
       )}
     </section>

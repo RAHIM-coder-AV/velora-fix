@@ -3,13 +3,16 @@ import { NextResponse } from "next/server";
 import {
   encryptCredentials,
 } from "@/lib/delivery/credentials";
-import { ECOTRACK_PROVIDER_CODE } from "@/lib/delivery/constants";
 import {
   makeCourierCode,
   normalizeApiBaseUrl,
   normalizeCourierName,
   normalizeCredentialFields,
 } from "@/lib/delivery/integration-validation";
+import {
+  getDeliveryProviderDefinition,
+  listDeliveryProviderDefinitions,
+} from "@/lib/delivery/provider-registry";
 import { createServiceRoleSupabase } from "@/lib/supabase/admin";
 import {
   listManageableStores,
@@ -20,6 +23,8 @@ const UUID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 interface IntegrationRequest {
+  action?: unknown;
+  enabled?: unknown;
   storeId?: unknown;
   integrationId?: unknown;
   providerCode?: unknown;
@@ -46,7 +51,13 @@ function invalidRequest() {
 }
 
 export async function GET() {
-  const access = await listManageableStores();
+  let access;
+  try {
+    access = await listManageableStores();
+  } catch (error) {
+    void error;
+    return NextResponse.json({ error: "Authentication required." }, { status: 401 });
+  }
   if (!access) {
     return NextResponse.json({ error: "Authentication required." }, { status: 401 });
   }
@@ -61,7 +72,7 @@ export async function GET() {
   const { data: integrations, error: integrationsError } = await admin
     .from("merchant_delivery_integrations")
     .select(
-      "id, store_id, provider_code, courier_code, display_name, base_url, enabled, connection_status, last_tested_at, created_at",
+    "id, store_id, provider_code, courier_code, display_name, base_url, enabled, connection_status, last_tested_at, last_synced_at, default_for_orders, created_at",
     )
     .in("store_id", storeIds)
     .order("created_at", { ascending: false });
@@ -94,17 +105,12 @@ export async function GET() {
       enabled: integration.enabled,
       connectionStatus: integration.connection_status,
       lastTestedAt: integration.last_tested_at,
+      lastSyncedAt: integration.last_synced_at,
+      defaultForOrders: integration.default_for_orders,
       createdAt: integration.created_at,
       hasCredentials: secretIds.has(integration.id),
     })),
-    supportedProviders: [
-      {
-        code: ECOTRACK_PROVIDER_CODE,
-        platform: "ecotrack",
-        name: "Ecotrack-powered courier",
-        operationsAvailable: false,
-      },
-    ],
+    supportedProviders: listDeliveryProviderDefinitions(),
   });
 }
 
@@ -113,12 +119,18 @@ export async function POST(request: Request) {
   if (!body) return invalidRequest();
 
   const storeId = typeof body.storeId === "string" ? body.storeId : "";
-  const courierName = normalizeCourierName(body.courierName);
+  const providerCode = typeof body.providerCode === "string" ? body.providerCode : "";
+  const provider = getDeliveryProviderDefinition(providerCode);
+  const courierName = normalizeCourierName(
+    providerCode === "custom" || providerCode === "ecotrack-generic"
+      ? body.courierName
+      : provider?.displayName ?? body.courierName,
+  );
   const baseUrl = normalizeApiBaseUrl(body.baseUrl);
   const credentials = normalizeCredentialFields(body.credentials);
   if (
     !UUID_PATTERN.test(storeId) ||
-    body.providerCode !== ECOTRACK_PROVIDER_CODE ||
+    !provider ||
     !courierName ||
     !baseUrl ||
     !credentials
@@ -152,7 +164,7 @@ export async function POST(request: Request) {
     p_integration_id: integrationId,
     p_create: true,
     p_store_id: storeId,
-    p_provider_code: ECOTRACK_PROVIDER_CODE,
+    p_provider_code: providerCode,
     p_courier_code: makeCourierCode(courierName),
     p_display_name: courierName,
     p_base_url: baseUrl,
@@ -182,7 +194,55 @@ export async function PATCH(request: Request) {
   const storeId = typeof body.storeId === "string" ? body.storeId : "";
   const integrationId =
     typeof body.integrationId === "string" ? body.integrationId : "";
-  const courierName = normalizeCourierName(body.courierName);
+  if (
+    (body.action === "set-default" || body.action === "set-enabled") &&
+    UUID_PATTERN.test(storeId) &&
+    UUID_PATTERN.test(integrationId)
+  ) {
+    if (!await requireStoreAdmin(storeId)) {
+      return NextResponse.json({ error: "Store administrator access required." }, { status: 403 });
+    }
+
+    const admin = createServiceRoleSupabase();
+    const result = body.action === "set-default"
+      ? await admin.rpc("set_default_delivery_integration", {
+          p_store_id: storeId,
+          p_integration_id: integrationId,
+        })
+      : typeof body.enabled === "boolean"
+        ? await admin.rpc("set_merchant_delivery_integration_enabled", {
+            p_store_id: storeId,
+            p_integration_id: integrationId,
+            p_enabled: body.enabled,
+          })
+        : null;
+
+    if (!result) return invalidRequest();
+    if (result.error) {
+      return NextResponse.json(
+        { error: "Unable to update delivery integration state. Confirm migration 0013 is applied." },
+        { status: 503 },
+      );
+    }
+    if (result.data !== true) {
+      return NextResponse.json(
+        { error: "A verified, connected provider is required before enabling or setting a default." },
+        { status: 409 },
+      );
+    }
+    return NextResponse.json({
+      enabled: body.action === "set-enabled" ? body.enabled : undefined,
+      defaultForOrders: body.action === "set-default" ? true : undefined,
+    });
+  }
+
+  const providerCode = typeof body.providerCode === "string" ? body.providerCode : "";
+  const provider = getDeliveryProviderDefinition(providerCode);
+  const courierName = normalizeCourierName(
+    providerCode === "custom" || providerCode === "ecotrack-generic"
+      ? body.courierName
+      : provider?.displayName ?? body.courierName,
+  );
   const baseUrl = normalizeApiBaseUrl(body.baseUrl);
   const credentialsProvided = Object.hasOwn(body, "credentials");
   const credentials = credentialsProvided
@@ -191,7 +251,7 @@ export async function PATCH(request: Request) {
   if (
     !UUID_PATTERN.test(storeId) ||
     !UUID_PATTERN.test(integrationId) ||
-    body.providerCode !== ECOTRACK_PROVIDER_CODE ||
+    !provider ||
     !courierName ||
     !baseUrl ||
     (credentialsProvided && !credentials)
@@ -255,7 +315,7 @@ export async function PATCH(request: Request) {
     p_integration_id: integrationId,
     p_create: false,
     p_store_id: storeId,
-    p_provider_code: ECOTRACK_PROVIDER_CODE,
+    p_provider_code: providerCode,
     p_courier_code: makeCourierCode(courierName),
     p_display_name: courierName,
     p_base_url: baseUrl,
