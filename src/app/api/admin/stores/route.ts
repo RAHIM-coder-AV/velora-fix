@@ -16,10 +16,16 @@ export async function POST(request: Request) {
     );
   }
 
-  const {
-    data: { user },
-    error: authError,
-  } = await supabase.auth.getUser();
+  let user;
+  let authError;
+  try {
+    const result = await supabase.auth.getUser();
+    user = result.data.user;
+    authError = result.error;
+  } catch (error) {
+    void error;
+    return NextResponse.json({ error: "Authentication required." }, { status: 401 });
+  }
   if (authError) {
     return NextResponse.json({ error: "Unable to verify the current user." }, { status: 401 });
   }

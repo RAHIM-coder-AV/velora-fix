@@ -1,5 +1,6 @@
 import type {
   DeliveryConnectionTestResult,
+  DeliveryService,
   DeliveryFeeQuote,
   DeliveryFeeRequest,
   DeliveryLocation,
@@ -8,10 +9,14 @@ import type {
   NormalizedShipmentStatus,
   ShipmentRequest,
   ShipmentResult,
+  ShipmentTrackingResult,
+  ShippingLabel,
 } from "./types";
 import { ECOTRACK_PROVIDER_CODE } from "./constants";
+import { ProviderOperationPendingError } from "./provider-errors";
 
 export { ECOTRACK_PROVIDER_CODE } from "./constants";
+export { ProviderOperationPendingError } from "./provider-errors";
 
 export interface EcotrackCourierConfiguration {
   courierCode: string;
@@ -20,20 +25,15 @@ export interface EcotrackCourierConfiguration {
   credentials: Record<string, string>;
 }
 
-export class ProviderOperationPendingError extends Error {
-  readonly code = "PROVIDER_DOCUMENTATION_REQUIRED";
-
-  constructor(operation: string) {
-    super(
-      `${operation} is pending verification of the official Ecotrack courier API documentation.`,
-    );
-    this.name = "ProviderOperationPendingError";
-  }
-}
-
 const PENDING_CAPABILITIES: DeliveryProviderCapabilities = {
+  authenticate: false,
+  validateConnection: false,
+  createShipment: false,
   cancelShipment: false,
+  generateLabel: false,
   trackShipment: false,
+  getShipmentStatus: false,
+  listServices: false,
   listWilayas: false,
   listCommunes: false,
   listStopdesks: false,
@@ -47,7 +47,11 @@ export class EcotrackProvider implements DeliveryProviderAdapter {
 
   constructor(readonly configuration: EcotrackCourierConfiguration) {}
 
-  async testConnection(): Promise<DeliveryConnectionTestResult> {
+  async authenticate(): Promise<void> {
+    throw new ProviderOperationPendingError("Authentication");
+  }
+
+  async validateConnection(): Promise<DeliveryConnectionTestResult> {
     throw new ProviderOperationPendingError("Connection testing");
   }
 
@@ -65,11 +69,27 @@ export class EcotrackProvider implements DeliveryProviderAdapter {
     throw new ProviderOperationPendingError("Shipment cancellation");
   }
 
+  async generateLabel(providerShipmentId: string): Promise<ShippingLabel> {
+    void providerShipmentId;
+    throw new ProviderOperationPendingError("Label generation");
+  }
+
   async trackShipment(
+    providerShipmentId: string,
+  ): Promise<ShipmentTrackingResult> {
+    void providerShipmentId;
+    throw new ProviderOperationPendingError("Shipment tracking");
+  }
+
+  async getShipmentStatus(
     providerShipmentId: string,
   ): Promise<NormalizedShipmentStatus> {
     void providerShipmentId;
-    throw new ProviderOperationPendingError("Shipment tracking");
+    throw new ProviderOperationPendingError("Shipment status");
+  }
+
+  async getAvailableServices(): Promise<DeliveryService[]> {
+    throw new ProviderOperationPendingError("Service lookup");
   }
 
   async getWilayas(): Promise<DeliveryLocation[]> {
@@ -94,14 +114,4 @@ export class EcotrackProvider implements DeliveryProviderAdapter {
     void request;
     throw new ProviderOperationPendingError("Delivery fee quote");
   }
-}
-
-export function createDeliveryProvider(
-  providerCode: string,
-  configuration: EcotrackCourierConfiguration,
-): DeliveryProviderAdapter {
-  if (providerCode === ECOTRACK_PROVIDER_CODE) {
-    return new EcotrackProvider(configuration);
-  }
-  throw new Error(`Unsupported delivery provider: ${providerCode}`);
 }

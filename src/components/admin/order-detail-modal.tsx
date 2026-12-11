@@ -188,6 +188,12 @@ export function OrderDetailModal({
   }
 
   const alreadyDispatched = !canEditOrder(order.trackingCode, order.deliveryDispatchedAt);
+  const deliveryCompanyLabel =
+    order.deliveryCompany === "ecotrack"
+      ? "Ecotrack"
+      : order.deliveryCompany === "nord_ouest"
+        ? "Nord Et Ouest"
+        : order.deliveryCompany;
   const editWilaya = editedOrder
     ? ALGERIA_WILAYAS.find((wilaya) =>
         [wilaya.nameAr, wilaya.nameFr, wilaya.code].some((name) => editedOrder.wilaya === name),
@@ -346,7 +352,7 @@ export function OrderDetailModal({
                   <span className="font-mono font-bold">{order.trackingCode}</span>
                   {order.deliveryCompany && (
                     <span className="ml-2 rounded bg-indigo-200 px-1.5 py-0.5 text-[10px] font-bold dark:bg-indigo-900/60">
-                      {order.deliveryCompany === "ecotrack" ? "EcoTrack" : "Nord Et Ouest"}
+                      {deliveryCompanyLabel}
                     </span>
                   )}
                 </p>

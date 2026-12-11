@@ -4,6 +4,8 @@ import {
   EcotrackProvider,
   ProviderOperationPendingError,
 } from "./ecotrack-provider";
+import { createDeliveryProvider } from "./adapter-registry";
+import { listDeliveryProviderDefinitions } from "./provider-registry";
 import type { ShipmentRequest } from "./types";
 
 const shipmentRequest: ShipmentRequest = {
@@ -29,10 +31,14 @@ test("Ecotrack operations remain explicitly pending until official docs are veri
 
   assert.ok(Object.values(provider.capabilities).every((capability) => !capability));
   for (const operation of [
-    () => provider.testConnection(),
+    () => provider.authenticate(),
+    () => provider.validateConnection(),
     () => provider.createShipment(shipmentRequest, "idempotency-key"),
     () => provider.cancelShipment("provider-id"),
     () => provider.trackShipment("provider-id"),
+    () => provider.generateLabel("provider-id"),
+    () => provider.getShipmentStatus("provider-id"),
+    () => provider.getAvailableServices(),
     () => provider.getWilayas(),
     () => provider.getCommunes("16"),
     () => provider.getStopdesks("16"),
@@ -43,5 +49,26 @@ test("Ecotrack operations remain explicitly pending until official docs are veri
       }),
   ]) {
     await assert.rejects(operation, ProviderOperationPendingError);
+  }
+});
+
+test("registered providers without verified adapters never claim operational support", async () => {
+  const definitions = listDeliveryProviderDefinitions();
+  for (const code of ["ecotrack-generic", "hhd", "samex", "dhd", "custom"]) {
+    const definition = definitions.find((item) => item.code === code);
+    assert.ok(definition);
+    assert.equal(definition.documentationStatus, "pending");
+    assert.equal(definition.operationsAvailable, false);
+  }
+
+  for (const code of ["hhd", "samex", "dhd", "custom"]) {
+    const adapter = createDeliveryProvider(code, {
+      courierCode: code,
+      displayName: code,
+      baseUrl: "https://carrier.example.org",
+      credentials: { token: "secret" },
+    });
+    assert.ok(Object.values(adapter.capabilities).every((capability) => !capability));
+    await assert.rejects(() => adapter.createShipment(shipmentRequest, "key"), ProviderOperationPendingError);
   }
 });
