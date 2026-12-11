@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import Image from "next/image";
+import { useRouter } from "next/navigation";
 import {
   X,
   Phone,
@@ -36,6 +37,17 @@ interface OrderDetailModalProps {
   onClose: () => void;
   onStatusChange: (status: OrderStatus) => void;
   onOrderSaved: (order: Order) => void;
+}
+
+interface DeliveryIntegrationOption {
+  id: string;
+  storeId: string;
+  courierName: string;
+  enabled: boolean;
+  connectionStatus: string;
+  hasCredentials: boolean;
+  providerCode: string;
+  baseUrl: string;
 }
 
 function OrderModalNoteEditor({
@@ -115,6 +127,7 @@ export function OrderDetailModal({
   onOrderSaved,
 }: OrderDetailModalProps) {
   const { locale } = useLocale();
+  const router = useRouter();
   const updateOrder = useCatalogStore((s) => s.updateOrder);
   const products = useCatalogStore((s) => s.products);
   const getShippingFee = useSettingsStore((s) => s.getShippingFee);
@@ -153,6 +166,9 @@ export function OrderDetailModal({
   const [savingEdit, setSavingEdit] = useState(false);
   const [editError, setEditError] = useState("");
   const [editedOrder, setEditedOrder] = useState<Order | null>(null);
+  const [deliveryIntegrations, setDeliveryIntegrations] = useState<DeliveryIntegrationOption[]>([]);
+  const [selectedDeliveryIntegrationId, setSelectedDeliveryIntegrationId] = useState("");
+  const [deliveryLoading, setDeliveryLoading] = useState(false);
   const editFormRef = useRef<HTMLElement>(null);
 
   useEffect(() => {
@@ -160,6 +176,46 @@ export function OrderDetailModal({
       editFormRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
     }
   }, [editing]);
+
+  useEffect(() => {
+    if (!isOpen || !order) return;
+    let active = true;
+    fetch("/api/admin/delivery-integrations", { cache: "no-store" })
+      .then(async (response) => {
+        const result: unknown = await response.json();
+        if (!response.ok || !result || typeof result !== "object") {
+          throw new Error("Unable to load delivery integrations.");
+        }
+        const payload = result as {
+          integrations?: Array<{
+            id: string;
+            storeId: string;
+            courierName: string;
+            enabled: boolean;
+            connectionStatus: string;
+            hasCredentials: boolean;
+            providerCode: string;
+            baseUrl: string;
+          }>;
+        };
+        if (!active) return;
+        setDeliveryIntegrations(payload.integrations ?? []);
+        setSelectedDeliveryIntegrationId((current) =>
+          payload.integrations?.some((integration) => integration.id === current)
+            ? current
+            : "",
+        );
+      })
+      .catch(() => {
+        if (active) setDeliveryIntegrations([]);
+      })
+      .finally(() => {
+        if (active) setDeliveryLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [isOpen, order]);
 
   if (!isOpen || !order) return null;
 
@@ -194,6 +250,17 @@ export function OrderDetailModal({
       : order.deliveryCompany === "nord_ouest"
         ? "Nord Et Ouest"
         : order.deliveryCompany;
+  const storeDeliveryIntegrations = order.storeId
+    ? deliveryIntegrations.filter(
+        (integration) => integration.storeId === order.storeId,
+      )
+    : [];
+  const connectedDeliveryIntegrations = storeDeliveryIntegrations.filter(
+    (integration) =>
+      integration.enabled &&
+      integration.hasCredentials &&
+      integration.connectionStatus === "connected",
+  );
   const editWilaya = editedOrder
     ? ALGERIA_WILAYAS.find((wilaya) =>
         [wilaya.nameAr, wilaya.nameFr, wilaya.code].some((name) => editedOrder.wilaya === name),
@@ -300,6 +367,16 @@ export function OrderDetailModal({
           </div>
 
           <div className="flex shrink-0 items-center gap-1 sm:gap-2">
+            <button
+              type="button"
+              onClick={() => router.push(`/${locale}/merchant/delivery`)}
+              className="flex items-center gap-1.5 rounded-lg border border-purple-300 px-2 py-1.5 text-[11px] font-bold text-purple-700 hover:bg-purple-50 sm:px-3 sm:text-xs dark:border-purple-800 dark:text-purple-300 dark:hover:bg-purple-950/30"
+            >
+              <Truck size={14} />
+              <span>
+                {locale === "ar" ? "ربط التوصيل" : "Livraison"}
+              </span>
+            </button>
             {alreadyDispatched ? (
               <span
                 title={locale === "ar" ? "لا يمكن تعديل الطلب بعد إرساله لشركة التوصيل." : "Une commande expédiée ne peut plus être modifiée."}
@@ -339,6 +416,61 @@ export function OrderDetailModal({
 
         {/* Body */}
         <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-3 sm:space-y-5 sm:p-6">
+          <section className="rounded-xl border border-purple-200 bg-purple-50 p-4 dark:border-purple-900 dark:bg-purple-950/30">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h3 className="flex items-center gap-2 text-sm font-bold text-purple-950 dark:text-purple-100">
+                  <Truck size={16} />
+                  {locale === "ar"
+                    ? "ربط شركة التوصيل بالطلب"
+                    : "Associer un transporteur à la commande"}
+                </h3>
+                <p className="mt-1 text-xs text-purple-700 dark:text-purple-300">
+                  {locale === "ar"
+                    ? "اختر الشركة المتصلة بهذا المتجر قبل رفع الشحنة."
+                    : "Choisissez le transporteur connecté à cette boutique avant l'expédition."}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => router.push(`/${locale}/merchant/delivery`)}
+                className="rounded-lg bg-purple-700 px-3 py-2 text-xs font-bold text-white hover:bg-purple-800"
+              >
+                {locale === "ar" ? "ربط / إدارة شركة" : "Configurer"}
+              </button>
+            </div>
+            <label className="mt-3 block space-y-1 text-xs font-semibold">
+              <span>{locale === "ar" ? "شركة التوصيل" : "Transporteur"}</span>
+              <select
+                value={selectedDeliveryIntegrationId}
+                onChange={(event) => setSelectedDeliveryIntegrationId(event.target.value)}
+                disabled={
+                  deliveryLoading ||
+                  alreadyDispatched ||
+                  connectedDeliveryIntegrations.length === 0
+                }
+                className="w-full rounded-lg border border-purple-200 bg-white px-3 py-2.5 text-sm dark:border-purple-900 dark:bg-zinc-900"
+              >
+                <option value="">
+                  {locale === "ar"
+                    ? "اختر شركة التوصيل"
+                    : "Choisir un transporteur"}
+                </option>
+                {connectedDeliveryIntegrations.map((integration) => (
+                  <option key={integration.id} value={integration.id}>
+                    {integration.courierName}
+                  </option>
+                ))}
+              </select>
+            </label>
+            {storeDeliveryIntegrations.length === 0 && !deliveryLoading && (
+              <p className="mt-2 text-xs font-semibold text-amber-700 dark:text-amber-300">
+                {locale === "ar"
+                  ? "لا توجد شركة توصيل مربوطة بهذا المتجر بعد."
+                  : "Aucun transporteur configuré pour cette boutique."}
+              </p>
+            )}
+          </section>
           {/* Dispatch Banner: already dispatched */}
           {alreadyDispatched && (
             <div className="flex items-center gap-3 rounded-xl border border-indigo-200 bg-indigo-50 p-3.5 dark:border-indigo-800 dark:bg-indigo-950/30">
@@ -376,11 +508,82 @@ export function OrderDetailModal({
               <Truck size={14} />
               {locale === "ar" ? "رفع الطلب إلى شركة التوصيل" : "Expédier vers une société de livraison"}
             </h3>
-            <p className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-200">
-              {locale === "ar"
-                ? "إرسال الشحنات متوقف حتى التحقق من وثائق API الرسمية لشركة التوصيل."
-                : "L'envoi des colis est suspendu jusqu'à vérification de la documentation API officielle du transporteur."}
-            </p>
+            <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto]">
+              <label className="space-y-1 text-xs font-semibold">
+                <span>{locale === "ar" ? "شركة التوصيل" : "Transporteur"}</span>
+                <select
+                  value={selectedDeliveryIntegrationId}
+                  onChange={(event) =>
+                    setSelectedDeliveryIntegrationId(event.target.value)
+                  }
+                  disabled={
+                    deliveryLoading ||
+                    alreadyDispatched ||
+                    connectedDeliveryIntegrations.length === 0
+                  }
+                  className="w-full rounded-lg border border-zinc-300 bg-white px-3 py-2.5 text-sm dark:border-zinc-700 dark:bg-zinc-900"
+                >
+                  <option value="">
+                    {deliveryLoading
+                      ? locale === "ar"
+                        ? "جارٍ تحميل الشركات…"
+                        : "Chargement…"
+                      : locale === "ar"
+                        ? "اختر شركة التوصيل"
+                        : "Choisir un transporteur"}
+                  </option>
+                  {connectedDeliveryIntegrations.map((integration) => (
+                    <option key={integration.id} value={integration.id}>
+                      {integration.courierName}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <div className="flex items-end">
+                <button
+                  type="button"
+                  onClick={() =>
+                    router.push(`/${locale}/merchant/delivery`)
+                  }
+                  className="w-full whitespace-nowrap rounded-lg border border-purple-300 px-3 py-2.5 text-xs font-bold text-purple-700 hover:bg-purple-50 dark:border-purple-800 dark:text-purple-300 dark:hover:bg-purple-950/30 sm:w-auto"
+                >
+                  {locale === "ar" ? "ربط / إدارة شركة" : "Configurer"}
+                </button>
+              </div>
+            </div>
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-zinc-200 bg-white p-3 text-xs dark:border-zinc-700 dark:bg-zinc-900">
+              <div className="text-zinc-600 dark:text-zinc-300">
+                {locale === "ar" ? "نوع التوصيل: " : "Mode de livraison : "}
+                <strong>
+                  {order.isStopdesk
+                    ? locale === "ar"
+                      ? "نقطة استلام"
+                      : "Point relais"
+                    : locale === "ar"
+                      ? "توصيل للمنزل"
+                      : "Livraison à domicile"}
+                </strong>
+              </div>
+              <button
+                type="button"
+                disabled
+                title={
+                  locale === "ar"
+                    ? "يتطلب توثيق Adapter رسميًا لشركة التوصيل"
+                    : "Un adapter officiel vérifié est requis"
+                }
+                className="cursor-not-allowed rounded-lg bg-zinc-200 px-4 py-2 font-bold text-zinc-500 dark:bg-zinc-800"
+              >
+                {locale === "ar" ? "إرسال الطلب" : "Envoyer la commande"}
+              </button>
+            </div>
+            {storeDeliveryIntegrations.length === 0 && !deliveryLoading && (
+              <p className="mt-3 text-xs text-amber-700 dark:text-amber-300">
+                {locale === "ar"
+                  ? "لا توجد شركة توصيل مربوطة بهذا المتجر بعد."
+                  : "Aucun transporteur configuré pour cette boutique."}
+              </p>
+            )}
           </div>
 
           {/* Customer Details */}

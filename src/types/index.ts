@@ -139,6 +139,7 @@ export type TrafficSource = "meta" | "tiktok" | "snapchat" | "google" | "direct"
 
 export interface Order {
   id: string;
+  storeId?: string;
   reference: string;
   userId?: string;
   email?: string;
