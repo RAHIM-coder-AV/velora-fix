@@ -9,6 +9,7 @@ import type {
   Profile,
   Review,
   AbandonedCheckout,
+  Localized,
 } from "@/types";
 import type { PixelSettings, SharedStoreSettings } from "@/types/settings";
 import { categories as seedCategories } from "@/lib/catalog/seed";
@@ -298,6 +299,87 @@ const mapOrder = (r: OrderRow): Order => ({
 });
 
 // ---------- Catalog ----------
+export async function fetchCatalogCore(sb: SupabaseClient) {
+  const [cats, prods] = await Promise.all([
+    sb.from("categories").select("*").order("created_at"),
+    sb.from("products").select("*").order("created_at", { ascending: false }),
+  ]);
+
+  if (cats.error) throw cats.error;
+  if (prods.error) throw prods.error;
+
+  const products = ((prods.data ?? []) as ProductRow[]).map((p) => {
+    return mapProduct(p, [], []);
+  });
+
+  return {
+    categories: ((cats.data ?? []) as CategoryRow[]).map(mapCategory),
+    products,
+  };
+}
+
+export async function enrichCatalogProducts(
+  sb: SupabaseClient,
+  products: Product[],
+): Promise<Product[]> {
+  const [imgs, vars] = await Promise.all([
+    sb.from("product_images").select("*").order("position"),
+    sb.from("product_variants").select("*"),
+  ]);
+
+  if (imgs.error) throw imgs.error;
+  if (vars.error) throw vars.error;
+
+  const imagesByProduct = new Map<string, ImageRow[]>();
+  for (const image of (imgs.data ?? []) as ImageRow[]) {
+    imagesByProduct.set(image.product_id, [...(imagesByProduct.get(image.product_id) ?? []), image]);
+  }
+
+  const variantsByProduct = new Map<string, VariantRow[]>();
+  for (const variant of (vars.data ?? []) as VariantRow[]) {
+    variantsByProduct.set(variant.product_id, [...(variantsByProduct.get(variant.product_id) ?? []), variant]);
+  }
+
+  return products.map((product) => {
+    const serverImages = imagesByProduct.get(product.id) ?? [];
+    const serverVariants = variantsByProduct.get(product.id) ?? [];
+    const images = serverImages.length
+      ? [...serverImages]
+          .sort((a, b) => a.position - b.position)
+          .map((image) => ({
+            id: image.id,
+            url: image.url,
+            alt: { fr: image.alt_fr, ar: image.alt_ar },
+          }))
+      : product.images;
+    const variants = serverVariants.map((variant) => ({
+      id: variant.id,
+      sku: variant.sku,
+      size: variant.size,
+      color: { fr: variant.color_fr, ar: variant.color_ar },
+      colorHex: variant.color_hex,
+      stock: variant.stock,
+      price: variant.price ?? undefined,
+    }));
+
+    if (!serverVariants.length) return { ...product, images };
+
+    const colorMap = new Map<string, { name: Localized; hex: string }>();
+    for (const variant of variants) {
+      if (!colorMap.has(variant.colorHex)) {
+        colorMap.set(variant.colorHex, { name: variant.color, hex: variant.colorHex });
+      }
+    }
+    return {
+      ...product,
+      images,
+      variants,
+      sizes: [...new Set(variants.map((variant) => variant.size))],
+      colors: [...colorMap.values()],
+    };
+  });
+}
+
 export async function fetchCatalog(sb: SupabaseClient) {
   const [cats, prods, imgs, vars] = await Promise.all([
     sb.from("categories").select("*").order("created_at"),
