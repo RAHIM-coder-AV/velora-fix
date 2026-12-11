@@ -2,7 +2,6 @@
 
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import {
-  CircleCheck,
   Info,
   KeyRound,
   Pencil,
@@ -19,6 +18,7 @@ import {
 import { useLocale } from "@/providers/locale-provider";
 import { ECOTRACK_PROVIDER_CODE } from "@/lib/delivery/constants";
 import type { DeliveryProviderDefinition } from "@/lib/delivery/types";
+import { listDeliveryProviderDefinitions } from "@/lib/delivery/provider-registry";
 
 interface StoreOption {
   id: string;
@@ -69,7 +69,9 @@ export function DeliveryIntegrationsPanel() {
   const isArabic = locale === "ar";
   const [stores, setStores] = useState<StoreOption[]>([]);
   const [integrations, setIntegrations] = useState<DeliveryIntegration[]>([]);
-  const [supportedProviders, setSupportedProviders] = useState<DeliveryProviderDefinition[]>([]);
+  const [supportedProviders, setSupportedProviders] = useState<DeliveryProviderDefinition[]>(
+    listDeliveryProviderDefinitions(),
+  );
   const [selectedStoreId, setSelectedStoreId] = useState("");
   const [selectedProviderCode, setSelectedProviderCode] = useState(ECOTRACK_PROVIDER_CODE);
   const [courierName, setCourierName] = useState("");
@@ -522,76 +524,61 @@ export function DeliveryIntegrationsPanel() {
         </p>
       )}
 
+      <section className="space-y-3">
+        <div>
+          <h2 className="text-sm font-bold text-zinc-800 dark:text-zinc-100">
+            {isArabic ? "ربط شركات التوصيل" : "Connecter les transporteurs"}
+          </h2>
+          <p className="mt-1 text-xs text-zinc-500">
+            {isArabic
+              ? "اختر شركة وأدخل بيانات API الخاصة بها. الحفظ يتطلب تسجيل دخول مدير مرتبط بـSupabase."
+              : "Choisissez un transporteur et saisissez ses identifiants API. La connexion nécessite une session administrateur Supabase."}
+          </p>
+        </div>
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          {supportedProviders.map((provider) => (
+            <article
+              key={provider.code}
+              className="overflow-hidden rounded-2xl border border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-900"
+            >
+              <div className="flex items-start justify-between gap-3 p-4">
+                <div className="flex min-w-0 items-center gap-3">
+                  <span className="grid size-12 shrink-0 place-items-center rounded-xl bg-purple-100 text-purple-700 dark:bg-purple-950/50 dark:text-purple-300">
+                    <Truck size={21} />
+                  </span>
+                  <div className="min-w-0">
+                    <h3 className="truncate font-bold text-zinc-900 dark:text-zinc-100">
+                      {provider.displayName}
+                    </h3>
+                    <p className="mt-1 text-xs text-zinc-500">
+                      {provider.documentationStatus === "verified"
+                        ? isArabic
+                          ? "توثيق موثق"
+                          : "Documentation vérifiée"
+                        : isArabic
+                          ? "يتطلب توثيق API"
+                          : "Documentation API requise"}
+                    </p>
+                  </div>
+                </div>
+              </div>
+              <div className="border-t border-zinc-200 p-3 dark:border-zinc-800">
+                <button
+                  type="button"
+                  onClick={() => startNewIntegration(provider.code)}
+                  disabled={!selectedStoreId}
+                  className="w-full rounded-lg bg-purple-700 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-purple-800 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  {isArabic ? "خيارات الربط" : "Options de connexion"}
+                </button>
+              </div>
+            </article>
+          ))}
+        </div>
+      </section>
+
       {stores.length > 0 && (
         <div className="grid gap-6 xl:grid-cols-[minmax(0,1.2fr)_minmax(20rem,0.8fr)]">
-          <div className="space-y-4 xl:col-span-2">
-            <div>
-              <h2 className="text-sm font-bold text-zinc-800 dark:text-zinc-100">
-                {isArabic ? "اختر شركة التوصيل" : "Choisir un transporteur"}
-              </h2>
-              <p className="mt-1 text-xs text-zinc-500">
-                {isArabic
-                  ? "أضف بيانات API الخاصة بحسابك. إعداد الحساب لا يعني تفعيل الإرسال."
-                  : "Ajoutez les informations API de votre compte. La configuration n'active pas l'expédition."}
-              </p>
-            </div>
-            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-              {supportedProviders.map((provider) => {
-                const configured = visibleIntegrations.some(
-                  (integration) => integration.providerCode === provider.code,
-                );
-                return (
-                  <article
-                    key={provider.code}
-                    className="overflow-hidden rounded-2xl border border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-900"
-                  >
-                    <div className="flex items-start justify-between gap-3 p-4">
-                      <div className="flex min-w-0 items-center gap-3">
-                        <span className="grid size-12 shrink-0 place-items-center rounded-xl bg-purple-100 text-purple-700 dark:bg-purple-950/50 dark:text-purple-300">
-                          <Truck size={21} />
-                        </span>
-                        <div className="min-w-0">
-                          <h3 className="truncate font-bold text-zinc-900 dark:text-zinc-100">
-                            {provider.displayName}
-                          </h3>
-                          <p className="mt-1 text-xs text-zinc-500">
-                            {provider.documentationStatus === "verified"
-                              ? isArabic
-                                ? "تم التحقق من التوثيق"
-                                : "Documentation vérifiée"
-                              : isArabic
-                                ? "يتطلب توثيق API"
-                                : "Documentation API requise"}
-                          </p>
-                        </div>
-                      </div>
-                      <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-zinc-100 px-2 py-1 text-[10px] font-semibold text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300">
-                        <CircleCheck size={12} />
-                        {configured
-                          ? isArabic
-                            ? "تم حفظ الإعداد"
-                            : "Configuré"
-                          : isArabic
-                            ? "غير مربوط"
-                            : "Non configuré"}
-                      </span>
-                    </div>
-                    <div className="border-t border-zinc-200 p-3 dark:border-zinc-800">
-                      <button
-                        type="button"
-                        onClick={() => startNewIntegration(provider.code)}
-                        disabled={!selectedStoreId}
-                        className="w-full rounded-lg bg-purple-700 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-purple-800 disabled:opacity-50"
-                      >
-                        {isArabic ? "خيارات الربط" : "Options de connexion"}
-                      </button>
-                    </div>
-                  </article>
-                );
-              })}
-            </div>
-          </div>
-
           <div className="space-y-3">
             <h2 className="text-sm font-bold text-zinc-800 dark:text-zinc-100">
               {isArabic
