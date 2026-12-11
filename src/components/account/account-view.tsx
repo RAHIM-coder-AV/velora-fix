@@ -127,6 +127,14 @@ export function AccountView() {
               {dict.nav.admin}
             </LocaleLink>
           ) : null}
+          <LocaleLink
+            href="/merchant/delivery"
+            className="mt-4 block text-sm uppercase tracking-widest underline"
+          >
+            {locale === "ar"
+              ? "إعدادات شركات التوصيل للمتجر"
+              : "Transporteurs de la boutique"}
+          </LocaleLink>
           <form onSubmit={onSave} className="mt-8 space-y-4">
             <Field label={dict.checkout.name}>
               <Input value={name} onChange={(e) => setName(e.target.value)} />

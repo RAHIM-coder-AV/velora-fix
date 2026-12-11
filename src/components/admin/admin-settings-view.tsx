@@ -29,6 +29,7 @@ import { AdminHomepageEditor } from "@/components/admin/admin-homepage-editor";
 import { AdminNotificationsSettings } from "@/components/admin/admin-notifications-settings";
 import { AdminFormSettings } from "@/components/admin/admin-form-settings";
 import { AdminOrdersSettings } from "@/components/admin/admin-orders-settings";
+import { DeliveryIntegrationsPanel } from "@/components/admin/delivery-integrations-panel";
 import type { Category, Product } from "@/types";
 import { useLocale } from "@/providers/locale-provider";
 import { toast } from "@/components/ui/toast";
@@ -82,7 +83,11 @@ export function AdminSettingsView({
   const saveSharedSettings = useSettingsStore((s) => s.saveSharedSettings);
   const [savingShared, setSavingShared] = useState(false);
 
-  const [activeSubTab, setActiveSubTab] = useState<SettingsSection>(initialSection);
+  const [activeSubTab, setActiveSubTab] = useState<SettingsSection>(
+    initialSection === "ecotrack" || initialSection === "nord_ouest"
+      ? "integrations"
+      : initialSection,
+  );
   const [searchQuery, setSearchQuery] = useState("");
   const [bulkHome, setBulkHome] = useState("");
   const [bulkDesk, setBulkDesk] = useState("");
@@ -182,46 +187,9 @@ export function AdminSettingsView({
   async function handleTestEcoTrack() {
     setIsTestingEcoTrack(true);
     try {
-      const token = ecotrackToken.trim();
-      const url = new URL(ecotrackUrl.trim());
-      if (
-        !ecotrackEnabled ||
-        token.length < 10 ||
-        token.startsWith("demo_") ||
-        url.protocol !== "https:" ||
-        url.username ||
-        url.password ||
-        url.port ||
-        url.search ||
-        url.hash ||
-        !url.hostname.endsWith(".ecotrack.dz") ||
-        url.hostname === "api.ecotrack.dz"
-      ) {
-        toast(locale === "ar"
-          ? "أدخل رمز API حقيقيًا ورابط شركة التوصيل التي تستخدم EcoTrack، مثل https://dhd.ecotrack.dz/api/v1."
-          : "Saisissez un vrai jeton API et l'URL du transporteur EcoTrack, par ex. https://dhd.ecotrack.dz/api/v1.");
-        return;
-      }
-      const response = await fetch("/api/delivery/test-connection", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          company: "ecotrack",
-          token,
-          baseUrl: ecotrackUrl.trim(),
-        }),
-      });
-      const result = await response.json();
-      toast(
-        response.ok && result.success
-          ? locale === "ar"
-            ? "✅ تم الاتصال بـ EcoTrack والتحقق من صلاحية الرمز."
-            : "✅ Connexion EcoTrack et jeton vérifiés."
-          : result.error ||
-              (locale === "ar" ? "تعذر التحقق من اتصال EcoTrack." : "Impossible de vérifier EcoTrack."),
-      );
-    } catch {
-      toast(locale === "ar" ? "تعذر الوصول إلى خادم فحص EcoTrack." : "Impossible de joindre le vérificateur EcoTrack.");
+      toast(locale === "ar"
+        ? "اختبار الاتصال غير متاح حتى توثيق واجهة شركة التوصيل رسميًا."
+        : "Test de connexion indisponible jusqu’à vérification de la documentation officielle du transporteur.");
     } finally {
       setIsTestingEcoTrack(false);
     }
@@ -230,31 +198,9 @@ export function AdminSettingsView({
   async function handleTestNord() {
     setIsTestingNord(true);
     try {
-      const token = nordToken.trim();
-      const url = new URL(nordUrl.trim());
-      if (
-        !nordEnabled ||
-        token.length < 10 ||
-        token.startsWith("demo_") ||
-        url.protocol !== "https:" ||
-        url.username ||
-        url.password ||
-        url.port ||
-        url.search ||
-        url.hash ||
-        (url.hostname !== "nordetouest.com" &&
-          !url.hostname.endsWith(".nordetouest.com"))
-      ) {
-        toast(locale === "ar"
-          ? "تحقق من تفعيل الربط، والرمز الحقيقي، ورابط Nord Et Ouest الآمن."
-          : "Vérifiez l'activation, le jeton réel et l'URL Nord Et Ouest sécurisée.");
-        return;
-      }
       toast(locale === "ar"
-        ? "الإعدادات مكتملة. هذا الفحص لا يتصل بحسابك ولا ينشئ شحنة؛ تأكد من الربط برفع طلب حقيقي."
-        : "Configuration complète. Aucun appel ni envoi n'est effectué par ce contrôle.");
-    } catch {
-      toast(locale === "ar" ? "رابط Nord Et Ouest غير صالح." : "URL Nord Et Ouest invalide.");
+        ? "اختبار الاتصال غير متاح حتى توثيق واجهة شركة التوصيل رسميًا."
+        : "Test de connexion indisponible jusqu’à vérification de la documentation officielle du transporteur.");
     } finally {
       setIsTestingNord(false);
     }
@@ -462,16 +408,17 @@ export function AdminSettingsView({
       </div>
 
       {activeSubTab === "integrations" && (
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          {([
-            { label: "EcoTrack", description: locale === "ar" ? "رفع الطلبات وإنشاء الشحنات." : "Expédition des commandes.", tab: "ecotrack" as const, icon: Truck },
-            { label: "Nord Et Ouest", description: locale === "ar" ? "إعداد اتصال شركة التوصيل." : "Configurer le transporteur.", tab: "nord_ouest" as const, icon: Truck },
+        <>
+          <DeliveryIntegrationsPanel />
+          <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            {([
             { label: locale === "ar" ? "Meta Pixel وTikTok" : "Meta Pixel et TikTok", description: locale === "ar" ? "معرفات التتبع وموافقة التسويق." : "Pixels et consentement marketing.", tab: "pixels" as const, icon: Radio },
           ]).map((service) => {
             const Icon = service.icon;
             return <button key={service.tab} type="button" onClick={() => setActiveSubTab(service.tab)} className="rounded-xl border border-zinc-200 bg-white p-5 text-start hover:border-purple-400 dark:border-zinc-800 dark:bg-zinc-900"><Icon size={20} className="mb-3 text-purple-600" /><span className="block text-sm font-bold">{service.label}</span><span className="mt-1 block text-xs text-zinc-500">{service.description}</span></button>;
           })}
-        </div>
+          </div>
+        </>
       )}
 
       {/* TAB 1: DELIVERY PRICING */}
@@ -874,13 +821,13 @@ export function AdminSettingsView({
                   type="text"
                   value={ecotrackUrl}
                   onChange={(e) => setEcotrackUrl(e.target.value)}
-                  placeholder="https://dhd.ecotrack.dz/api/v1"
+                  placeholder="https://courier.example"
                   className="w-full rounded-xl border border-zinc-200 bg-zinc-50 px-3.5 py-2.5 font-mono text-xs focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500 dark:border-zinc-700 dark:bg-zinc-800"
                 />
                 <p className="mt-1 text-[10px] text-zinc-400">
                   {locale === "ar"
-                    ? "استخدم نطاق شركة التوصيل التي تتعامل معها (مثل dhd.ecotrack.dz أو packers.ecotrack.dz)، وليس api.ecotrack.dz."
-                    : "Utilisez le domaine de votre transporteur (ex. dhd.ecotrack.dz), pas api.ecotrack.dz."}
+                    ? "أدخل رابط HTTPS الأساسي الذي توفره شركة التوصيل."
+                    : "Saisissez l’URL HTTPS de base fournie par votre transporteur."}
                 </p>
               </div>
 
